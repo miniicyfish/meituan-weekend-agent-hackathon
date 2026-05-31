@@ -1,0 +1,2668 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>周末办事 Agent</title>
+  <style>
+    :root {
+      --ink: #171717;
+      --soft-ink: #4e4a43;
+      --muted: #857d70;
+      --line: #e8dfcf;
+      --paper: #fff9ef;
+      --surface: #ffffff;
+      --wash: #f4eddf;
+      --yellow: #ffd23f;
+      --yellow-deep: #e8ad00;
+      --green: #22a873;
+      --red: #e95b46;
+      --blue: #4376e8;
+      --shadow: 0 26px 80px rgba(50, 38, 13, .12);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+    html {
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    body {
+      margin: 0;
+      height: 100vh;
+      min-height: 100vh;
+      overflow: hidden;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 2%, rgba(255, 210, 63, .20), transparent 340px),
+        radial-gradient(circle at 88% 12%, rgba(34, 168, 115, .12), transparent 360px),
+        #efe8dc;
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    button, textarea { font: inherit; }
+    button { border: 0; cursor: pointer; }
+    .hidden { display: none !important; }
+
+    .shell {
+      width: min(1180px, calc(100vw - 48px));
+      height: calc(100vh - 48px);
+      margin: 24px auto;
+      background: var(--paper);
+      border: 1px solid rgba(68, 50, 18, .12);
+      border-radius: 28px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .topbar {
+      height: 64px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,.72);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 850;
+      font-size: 16px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--yellow);
+      display: grid;
+      place-items: center;
+      font-weight: 950;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .nav-step {
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: transparent;
+    }
+
+    .nav-step.active {
+      background: #171717;
+      color: white;
+    }
+
+    .view {
+      height: calc(100vh - 112px);
+      min-height: 0;
+      padding: clamp(26px, 4.4vh, 54px);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .hero-grid {
+      width: 100%;
+      height: 100%;
+      max-width: 1040px;
+      display: grid;
+      grid-template-columns: .95fr 1.05fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    .hero-copy h1,
+    .single h1 {
+      margin: 0;
+      font-size: clamp(36px, 4.5vw, 58px);
+      line-height: 1.03;
+      letter-spacing: 0;
+    }
+
+    .hero-copy p,
+    .single > p {
+      margin: 22px 0 0;
+      color: var(--soft-ink);
+      font-size: 19px;
+      line-height: 1.58;
+    }
+
+    .examples,
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 30px;
+    }
+
+    .chip,
+    .tag {
+      border-radius: 999px;
+      background: #f1eadf;
+      color: #524c44;
+      padding: 10px 13px;
+      font-size: 14px;
+    }
+
+    .tag {
+      margin-top: 0;
+      font-weight: 650;
+      background: #f3eee6;
+      color: #3e3931;
+    }
+
+    .tag.must {
+      background: #171717;
+      color: white;
+    }
+
+    .prompt {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 22px;
+      min-height: min(310px, 46vh);
+      display: grid;
+      align-content: space-between;
+      box-shadow: 0 12px 36px rgba(42, 30, 9, .06);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: min(190px, 30vh);
+      border: 0;
+      outline: 0;
+      resize: none;
+      color: #2b2925;
+      background: transparent;
+      font-size: 22px;
+      line-height: 1.55;
+    }
+
+    .prompt-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      border-top: 1px solid #f0e8dc;
+      padding-top: 18px;
+    }
+
+    .small-label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .button {
+      border-radius: 999px;
+      padding: 14px 22px;
+      font-weight: 850;
+      color: #171717;
+      background: var(--yellow);
+      transition: transform .15s ease, opacity .15s ease;
+    }
+
+    .button:hover { transform: translateY(-1px); }
+    .button:disabled { opacity: .48; transform: none; cursor: not-allowed; }
+    .button.dark { background: #171717; color: white; }
+    .button.ghost { background: #f1eadf; color: #2d2922; }
+
+    .single {
+      width: 100%;
+      max-width: 900px;
+      max-height: 100%;
+      min-height: 0;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .understood {
+      margin-top: 28px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .question-card {
+      margin-top: 28px;
+      background: #fff2bd;
+      border: 1px solid #eacb5c;
+      border-radius: var(--radius);
+      padding: 24px;
+      max-height: calc(100vh - 270px);
+      overflow: auto;
+    }
+
+    .question-card h2 {
+      margin: 0 0 6px;
+      font-size: 28px;
+    }
+
+    .question-card > p {
+      margin: 0 0 20px;
+      color: #665821;
+      line-height: 1.55;
+    }
+
+    .questions {
+      display: grid;
+      gap: 18px;
+    }
+
+    .question-block {
+      background: rgba(255,255,255,.54);
+      border: 1px solid rgba(92, 72, 12, .12);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .question-block h3 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+
+    .option-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .choice {
+      min-height: 82px;
+      border: 1px solid rgba(92, 72, 12, .18);
+      border-radius: 14px;
+      background: white;
+      padding: 13px;
+      text-align: left;
+    }
+
+    .choice.active {
+      background: #171717;
+      color: white;
+      border-color: #171717;
+    }
+
+    .choice b {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 14px;
+    }
+
+    .choice span {
+      color: var(--soft-ink);
+      font-size: 12px;
+      line-height: 1.38;
+    }
+
+    .choice.active span { color: rgba(255,255,255,.72); }
+
+    .clarify-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-top: 22px;
+    }
+
+    .runner {
+      width: 100%;
+      max-width: 1040px;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      text-align: left;
+    }
+
+    .runner-card {
+      margin-top: 16px;
+      background: #171717;
+      color: white;
+      border-radius: 24px;
+      padding: 28px;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      box-shadow: 0 20px 70px rgba(0,0,0,.18);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .pulse {
+      width: 54px;
+      height: 54px;
+      flex: 0 0 auto;
+      border-radius: 999px;
+      background: var(--yellow);
+      box-shadow: 0 0 0 18px rgba(255,210,63,.13), 0 0 0 36px rgba(255,210,63,.06);
+      display: grid;
+      place-items: center;
+      font-size: 26px;
+      color: #171717;
+      animation: breathe 1.7s ease-in-out infinite;
+    }
+
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.04); }
+    }
+
+    .agent-header {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 22px;
+      align-items: center;
+    }
+
+    .runner-card h1 {
+      margin: 0;
+      font-size: 32px;
+      line-height: 1.15;
+    }
+
+    .runner-card p {
+      margin: 10px 0 0;
+      max-width: 780px;
+      color: rgba(255,255,255,.68);
+      line-height: 1.6;
+    }
+
+    .agent-principle {
+      margin-top: 18px;
+      border: 1px solid rgba(255,210,63,.22);
+      background: rgba(255,210,63,.09);
+      border-radius: 16px;
+      padding: 13px 15px;
+      color: rgba(255,255,255,.82);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+
+    .tool-pipeline {
+      margin-top: 22px;
+      display: none;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      text-align: left;
+    }
+
+    .pipeline-step {
+      min-height: 86px;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,.1);
+      background: rgba(255,255,255,.07);
+      padding: 12px;
+      color: rgba(255,255,255,.62);
+      transition: transform .18s ease, background .18s ease, border-color .18s ease;
+    }
+
+    .pipeline-step.active {
+      color: white;
+      border-color: rgba(255,210,63,.75);
+      background: rgba(255,210,63,.16);
+      transform: translateY(-2px);
+    }
+
+    .pipeline-step.done {
+      color: rgba(255,255,255,.86);
+      background: rgba(34,168,115,.18);
+      border-color: rgba(34,168,115,.42);
+    }
+
+    .pipeline-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .pipeline-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: rgba(255,255,255,.12);
+      font-size: 15px;
+    }
+
+    .pipeline-step small {
+      display: block;
+      margin-top: 9px;
+      color: rgba(255,255,255,.54);
+      line-height: 1.35;
+      font-size: 12px;
+    }
+
+    .pipeline-step.active small,
+    .pipeline-step.done small {
+      color: rgba(255,255,255,.76);
+    }
+
+    .tool-row {
+      margin-top: 26px;
+      display: none;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .tool {
+      border-radius: 999px;
+      background: rgba(255,255,255,.09);
+      color: rgba(255,255,255,.8);
+      padding: 9px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+
+    .thought-feed {
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      text-align: left;
+      padding-right: 4px;
+      contain: layout paint;
+    }
+
+    .thought-card {
+      flex: 0 0 auto;
+      border-radius: 14px;
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.1);
+      padding: 15px 16px;
+      color: rgba(255,255,255,.78);
+      font-size: 14px;
+      line-height: 1.5;
+      display: block;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+      overflow: visible;
+    }
+
+    .thought-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      color: white;
+      font-weight: 900;
+      line-height: 1.28;
+    }
+
+    .thought-badge {
+      flex: 0 0 auto;
+      border-radius: 999px;
+      padding: 4px 8px;
+      background: rgba(255,255,255,.12);
+      font-size: 12px;
+    }
+
+    .thought-title {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .thought-body,
+    .thought-meta {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .thought-meta {
+      margin-top: 6px;
+      color: rgba(255,255,255,.62);
+    }
+
+    .thought-card b {
+      color: white;
+      margin-right: 6px;
+    }
+
+    .thought-card.react-thought {
+      border-color: rgba(255,210,63,.45);
+      background: rgba(255,210,63,.12);
+      color: rgba(255,255,255,.88);
+    }
+
+    .thought-card.react-thought .thought-badge {
+      color: var(--yellow);
+    }
+
+    .thought-card.react-action {
+      border-color: rgba(255,255,255,.16);
+      background: rgba(255,255,255,.06);
+    }
+
+    .thought-card.react-action .thought-badge {
+      color: rgba(255,255,255,.74);
+    }
+
+    .thought-card.react-observation {
+      border-color: rgba(34,168,115,.45);
+      background: rgba(34,168,115,.16);
+    }
+
+    .thought-card.react-observation .thought-badge {
+      color: #73d7ab;
+    }
+
+    .tool-plan-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .tool-plan-pill {
+      border-radius: 12px;
+      background: rgba(255,255,255,.12);
+      padding: 9px 10px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: rgba(255,255,255,.82);
+    }
+
+    .tool-details {
+      margin: 18px auto 0;
+      max-width: 740px;
+      max-height: min(220px, 24vh);
+      overflow: auto;
+      text-align: left;
+      background: rgba(255,255,255,.07);
+      border-radius: 16px;
+      padding: 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.8;
+      color: rgba(255,255,255,.78);
+    }
+
+    #resultView > .plan {
+      width: 100%;
+      max-width: 1040px;
+      height: 100%;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: .92fr 1.08fr;
+      gap: 28px;
+      align-items: stretch;
+    }
+
+    .map-card,
+    .plan-card,
+    .reserve-card,
+    .share-summary {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: 0 12px 36px rgba(42, 30, 9, .05);
+    }
+
+    .plan-card,
+    .reserve-card,
+    .share-summary {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .map-card {
+      min-height: 0;
+      height: 100%;
+      background:
+        linear-gradient(135deg, rgba(255,210,63,.68), rgba(34,168,115,.20)),
+        repeating-linear-gradient(35deg, rgba(255,255,255,.54) 0 16px, rgba(255,255,255,.12) 16px 32px);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .route {
+      position: absolute;
+      left: 96px;
+      top: 52%;
+      width: 470px;
+      height: 6px;
+      border-radius: 999px;
+      background: #171717;
+      transform: rotate(-18deg);
+    }
+
+    .pin {
+      position: absolute;
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      background: white;
+      border: 10px solid var(--red);
+      box-shadow: 0 10px 26px rgba(0,0,0,.16);
+    }
+
+    .pin.a { left: 22%; top: 54%; }
+    .pin.b { left: 50%; top: 40%; border-color: var(--yellow-deep); }
+    .pin.c { right: 12%; top: 28%; border-color: var(--green); }
+
+    .map-caption {
+      position: absolute;
+      left: 26px;
+      right: 26px;
+      bottom: 26px;
+      border-radius: 16px;
+      padding: 18px;
+      background: rgba(255,255,255,.82);
+      backdrop-filter: blur(14px);
+    }
+
+    .map-caption b { font-size: 20px; }
+    .map-caption p { margin: 8px 0 0; color: var(--soft-ink); line-height: 1.5; }
+
+    .plan-card h1,
+    .reserve-card h1,
+    .share-summary h1 {
+      margin: 0;
+      font-size: clamp(28px, 3vw, 38px);
+      line-height: 1.1;
+    }
+
+    .plan-card {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow: hidden;
+    }
+
+    .plan-card-scroll {
+      min-height: 0;
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-right: 4px;
+    }
+
+    .plan-kicker {
+      display: inline-flex;
+      width: max-content;
+      border-radius: 999px;
+      background: #171717;
+      color: white;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .plan-summary {
+      margin: 0;
+      color: var(--soft-ink);
+      line-height: 1.5;
+      font-size: 15px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 20px 0;
+    }
+
+    .metric {
+      background: #f4eee5;
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .metric span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+    .metric b { font-size: 20px; }
+
+    .timeline {
+      display: grid;
+      gap: 0;
+      border-top: 1px solid #eee5d8;
+      max-height: min(270px, 34vh);
+      overflow: auto;
+    }
+
+    .plan-scroll {
+      min-height: 0;
+      overflow: visible;
+      padding-right: 0;
+    }
+
+    .featured-reco {
+      display: grid;
+      grid-template-columns: 160px 1fr;
+      gap: 16px;
+      border-radius: 18px;
+      background: #171717;
+      color: white;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+
+    .featured-reco .poi-art {
+      border-radius: 14px;
+      min-height: 180px;
+      overflow: hidden;
+    }
+
+    .featured-body {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .featured-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .featured-head h2 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.12;
+    }
+
+    .featured-reason {
+      margin: 0;
+      color: rgba(255,255,255,.75);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    .review-stack {
+      display: grid;
+      gap: 8px;
+    }
+
+    .review-chip {
+      border-radius: 12px;
+      background: rgba(255,255,255,.1);
+      padding: 10px;
+      color: rgba(255,255,255,.82);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .featured-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: auto;
+    }
+
+    .tiny-action {
+      border-radius: 999px;
+      background: rgba(255,255,255,.14);
+      color: white;
+      padding: 9px 11px;
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .tiny-action.primary {
+      background: var(--yellow);
+      color: #171717;
+    }
+
+    .route-story {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 2px 0 12px;
+    }
+
+    .story-cell {
+      border-radius: 14px;
+      background: #f4eee5;
+      padding: 12px;
+      min-height: 74px;
+    }
+
+    .story-cell span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    .story-cell b {
+      display: block;
+      font-size: 15px;
+      line-height: 1.25;
+    }
+
+    .poi-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .poi-card {
+      display: grid;
+      grid-template-columns: 116px 1fr;
+      min-height: 146px;
+      border: 1px solid #eee5d8;
+      border-radius: 16px;
+      background: #fffdf8;
+      overflow: hidden;
+    }
+
+    .poi-art {
+      position: relative;
+      min-height: 100%;
+      background: #e8dfcf;
+    }
+
+    .poi-art.play {
+      background:
+        radial-gradient(circle at 34% 34%, rgba(255,255,255,.9) 0 22px, transparent 23px),
+        linear-gradient(145deg, #6ba982, #f2d07b 58%, #d7865a);
+    }
+
+    .poi-art.eat {
+      background:
+        radial-gradient(circle at 48% 48%, #5a2617 0 35px, transparent 37px),
+        radial-gradient(circle at 62% 35%, #ef6d43 0 28px, transparent 30px),
+        radial-gradient(circle at 32% 62%, #f6c55f 0 24px, transparent 26px),
+        linear-gradient(145deg, #2d1811, #91614a);
+    }
+
+    .poi-art.extra {
+      background:
+        radial-gradient(circle at 35% 42%, #ffffff 0 30px, transparent 32px),
+        radial-gradient(circle at 58% 58%, #f2b6c8 0 34px, transparent 36px),
+        linear-gradient(145deg, #8db2d2, #f7dfc9);
+    }
+
+    .photo-time {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.86);
+      padding: 7px 9px;
+      font-size: 12px;
+      font-weight: 900;
+      text-align: center;
+    }
+
+    .poi-body {
+      padding: 13px 14px;
+      min-width: 0;
+    }
+
+    .poi-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .poi-head h3 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.22;
+    }
+
+    .rating {
+      flex: 0 0 auto;
+      border-radius: 999px;
+      background: #fff0c8;
+      padding: 6px 8px;
+      font-weight: 900;
+      font-size: 12px;
+    }
+
+    .poi-meta {
+      margin: 7px 0 0;
+      color: var(--soft-ink);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+
+    .mini-pill {
+      border-radius: 999px;
+      background: #f1eadf;
+      color: #3e3931;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-weight: 750;
+    }
+
+    .quote {
+      margin: 10px 0 0;
+      color: #6e6659;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .ops-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .op-card {
+      border-radius: 14px;
+      background: #171717;
+      color: white;
+      padding: 12px;
+      min-height: 82px;
+    }
+
+    .op-card span {
+      display: block;
+      color: rgba(255,255,255,.6);
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+
+    .op-card b {
+      font-size: 15px;
+      line-height: 1.25;
+    }
+
+    .stop {
+      display: grid;
+      grid-template-columns: 70px 1fr auto;
+      gap: 14px;
+      align-items: center;
+      padding: 14px 0;
+      border-bottom: 1px solid #eee5d8;
+    }
+
+    .time {
+      color: var(--red);
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .stop h3 { margin: 0 0 5px; font-size: 18px; }
+    .stop p { margin: 0; color: var(--soft-ink); font-size: 14px; }
+
+    .state {
+      border-radius: 999px;
+      background: #eaf8f1;
+      color: #08764f;
+      padding: 8px 10px;
+      font-weight: 800;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .plan-note {
+      margin: 14px 0 0;
+      color: var(--soft-ink);
+      line-height: 1.55;
+    }
+
+    .reserve-flow {
+      width: 100%;
+      max-width: 760px;
+      max-height: 100%;
+      overflow: auto;
+    }
+
+    .reserve-list {
+      margin-top: 24px;
+      display: grid;
+      gap: 12px;
+      max-height: min(360px, 43vh);
+      overflow: auto;
+    }
+
+    .reserve-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px;
+      border-radius: 14px;
+      background: #f7f1e8;
+      font-size: 16px;
+      gap: 20px;
+    }
+
+    .warn {
+      margin-top: 20px;
+      padding: 16px;
+      border-radius: 14px;
+      background: #fff0ea;
+      color: #9d3526;
+      line-height: 1.55;
+    }
+
+    .reserve-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    .reserve-actions .button { flex: 1; }
+
+    .plan-card > .reserve-actions {
+      position: static;
+      flex: 0 0 auto;
+      margin-top: auto;
+      padding-top: 12px;
+      background: #ffffff;
+    }
+
+    .share-grid {
+      width: 100%;
+      max-width: 1060px;
+      height: 100%;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 28px;
+      align-items: stretch;
+      overflow: hidden;
+    }
+
+    .tinder {
+      position: relative;
+      min-height: 0;
+      height: 100%;
+      border-radius: 26px;
+      background: #151515;
+      color: white;
+      padding: 28px;
+      overflow: hidden;
+    }
+
+    .tinder-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 900;
+      font-size: 18px;
+    }
+
+    .swipe-card {
+      position: absolute;
+      width: min(390px, 82%);
+      height: min(490px, calc(100% - 100px));
+      left: 50%;
+      top: 54%;
+      transform: translate(-50%, -50%) rotate(-4deg);
+      border-radius: 28px;
+      background: white;
+      color: #171717;
+      overflow: hidden;
+      box-shadow: 0 32px 90px rgba(0,0,0,.36);
+      transition: transform .25s ease, opacity .25s ease;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .swipe-card.dragging {
+      cursor: grabbing;
+      transition: none;
+    }
+
+    .swipe-card.liked { transform: translate(10%, -50%) rotate(9deg); opacity: .35; }
+    .swipe-card.skipped { transform: translate(-110%, -50%) rotate(-12deg); opacity: .35; }
+
+    .food-art {
+      height: min(260px, 52%);
+      background:
+        radial-gradient(circle at 35% 45%, #ffdf82 0 50px, transparent 52px),
+        radial-gradient(circle at 62% 36%, #ea6b44 0 46px, transparent 48px),
+        radial-gradient(circle at 55% 66%, #7a3d22 0 70px, transparent 72px),
+        linear-gradient(135deg, #2b1b12, #76513b);
+    }
+
+    .swipe-body { padding: 22px; }
+    .swipe-body h2 { margin: 0 0 8px; font-size: clamp(22px, 2.2vw, 28px); }
+    .swipe-body p { margin: 0; color: var(--soft-ink); line-height: 1.55; }
+
+    .swipe-actions {
+      position: absolute;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 16px;
+    }
+
+    .round {
+      width: 58px;
+      height: 58px;
+      border-radius: 999px;
+      border: none;
+      background: white;
+      font-size: 24px;
+      font-weight: 900;
+    }
+
+    .share-summary {
+      min-height: 0;
+      height: 100%;
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding-bottom: 0;
+    }
+
+    .share-decision {
+      width: 100%;
+      max-width: 960px;
+      height: 100%;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .invite-preview,
+    .share-panel {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: 0 12px 36px rgba(42, 30, 9, .05);
+      overflow: hidden;
+    }
+
+    .share-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .share-panel .reserve-actions {
+      position: sticky;
+      bottom: 0;
+      margin-top: auto;
+      padding-top: 14px;
+      background: linear-gradient(180deg, rgba(255,255,255,0), #ffffff 34%);
+    }
+
+    .share-summary > .button {
+      position: sticky;
+      bottom: 0;
+      margin-top: auto !important;
+      box-shadow: 0 -12px 32px rgba(255,255,255,.92);
+      flex: 0 0 auto;
+    }
+
+    .invite-preview {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        linear-gradient(145deg, rgba(255,210,63,.44), rgba(255,255,255,.92) 48%, rgba(34,168,115,.14)),
+        white;
+    }
+
+    .invite-card {
+      margin-top: 18px;
+      border-radius: 20px;
+      background: #171717;
+      color: white;
+      padding: 22px;
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .invite-card h2 {
+      margin: 0;
+      font-size: clamp(28px, 3vw, 42px);
+      line-height: 1.08;
+    }
+
+    .invite-link {
+      margin-top: 18px;
+      border-radius: 14px;
+      background: rgba(255,255,255,.1);
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: rgba(255,255,255,.76);
+    }
+
+    .share-panel h1 {
+      margin: 0;
+      font-size: clamp(30px, 3.4vw, 46px);
+      line-height: 1.08;
+    }
+
+    .join-stream {
+      margin-top: 20px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .join-line {
+      border-radius: 14px;
+      background: #f7f1e8;
+      padding: 14px;
+      color: var(--soft-ink);
+      font-weight: 750;
+    }
+
+    .join-line.active {
+      background: #171717;
+      color: white;
+    }
+
+    .share-text {
+      margin-top: 18px;
+      white-space: pre-line;
+      background: #f7f1e8;
+      border-radius: 14px;
+      padding: 16px;
+      color: var(--soft-ink);
+      line-height: 1.75;
+      max-height: 230px;
+      overflow: auto;
+    }
+
+    .friend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 0;
+      border-bottom: 1px solid #eee5d8;
+      color: var(--soft-ink);
+    }
+
+    .friend-row b { color: var(--ink); }
+
+    .avatars {
+      display: flex;
+      align-items: center;
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: var(--yellow);
+      border: 2px solid white;
+      margin-left: -9px;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+    }
+
+    .avatar:first-child { margin-left: 0; }
+
+    .assistant-fab {
+      position: fixed;
+      right: 22px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 30;
+      writing-mode: vertical-rl;
+      border-radius: 999px;
+      background: #171717;
+      color: white;
+      padding: 16px 10px;
+      box-shadow: 0 18px 50px rgba(0,0,0,.18);
+      font-weight: 900;
+      font-size: 13px;
+      letter-spacing: 0;
+    }
+
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(23,23,23,.26);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease;
+    }
+
+    .bottom-sheet {
+      position: fixed;
+      left: 50%;
+      bottom: 0;
+      z-index: 41;
+      width: min(920px, calc(100vw - 32px));
+      height: min(48vh, 430px);
+      transform: translate(-50%, 110%);
+      transition: transform .22s ease;
+      border-radius: 24px 24px 0 0;
+      background: #fffdf8;
+      border: 1px solid var(--line);
+      box-shadow: 0 -22px 70px rgba(42,30,9,.2);
+      padding: 22px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 14px;
+    }
+
+    .sheet-open .sheet-backdrop {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .sheet-open .bottom-sheet {
+      transform: translate(-50%, 0);
+    }
+
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .sheet-head h2 {
+      margin: 0;
+      font-size: 24px;
+    }
+
+    .sheet-head p {
+      margin: 5px 0 0;
+      color: var(--soft-ink);
+      font-size: 14px;
+    }
+
+    .sheet-input {
+      width: 100%;
+      min-height: 100%;
+      border: 1px solid #eee5d8;
+      border-radius: 16px;
+      background: #fff8ee;
+      padding: 14px;
+      resize: none;
+      outline: none;
+      font-size: 18px;
+      line-height: 1.5;
+    }
+
+    .sheet-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .empty {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 28px;
+      max-width: 760px;
+      text-align: center;
+    }
+
+    .empty h1 { margin: 0 0 12px; font-size: 34px; }
+    .empty p { color: var(--soft-ink); line-height: 1.65; }
+
+    @media (max-width: 820px) {
+      body { overflow: hidden; }
+
+      .shell {
+        width: 100vw;
+        height: 100vh;
+        margin: 0;
+        border-radius: 0;
+        border: 0;
+      }
+
+      .topbar { padding: 0 18px; }
+      .nav { display: none; }
+      .view { height: calc(100vh - 64px); padding: 24px; }
+      .hero-grid, .plan, .share-grid {
+        grid-template-columns: 1fr;
+        gap: 22px;
+      }
+
+      .hero-copy h1, .single h1 { font-size: 36px; }
+      textarea { font-size: 17px; min-height: 150px; }
+      .prompt { min-height: 260px; }
+      .option-row { grid-template-columns: 1fr; }
+      .plan { overflow: auto; }
+      .map-card { min-height: 260px; height: 260px; }
+      .metrics { grid-template-columns: 1fr 1fr 1fr; }
+      .stop { grid-template-columns: 58px 1fr; }
+      .stop .state { grid-column: 2; width: max-content; }
+      .share-grid { overflow: auto; }
+      .share-decision { grid-template-columns: 1fr; overflow: auto; }
+      .tinder { min-height: 560px; }
+      .share-summary { min-height: auto; height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+      <nav class="nav" id="navSteps">
+        <span class="nav-step active" data-step="input">输入</span>
+        <span class="nav-step" data-step="clarify">确认</span>
+        <span class="nav-step" data-step="running">执行</span>
+        <span class="nav-step" data-step="result">方案</span>
+        <span class="nav-step" data-step="reserve">预约</span>
+        <span class="nav-step" data-step="share">分享</span>
+      </nav>
+    </header>
+
+    <section class="view" id="inputView">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <h1>今天想怎么安排？</h1>
+          <p>说一句话就行。系统会先理解你的硬约束，必要时最多问 4 个选择题。</p>
+          <div class="examples">
+            <button class="chip" onclick="fillExample('今天想和朋友一起在上海 Citywalk，我们想吃炭萌虎烧烤，行程大概两三小时吧，还可以打卡一些类似 eau cafe 之类的小甜品。')">朋友 Citywalk + 烧烤</button>
+            <button class="chip" onclick="fillExample('周末下午想带 5 岁孩子在上海玩 3 小时，最好室内，不要离家太远，晚饭想吃清淡一点。')">亲子半日，少走路</button>
+            <button class="chip" onclick="fillExample('下雨天想和对象在上海约会，4 小时左右，想看展、吃饭、再找个地方坐坐。')">下雨天室内约会</button>
+            <button class="chip" onclick="fillExample('爸妈来上海，想安排一顿饭和附近逛逛，总共 4 到 5 小时，别太累。')">爸妈来上海吃饭逛逛</button>
+          </div>
+        </div>
+        <div class="prompt">
+          <textarea id="userInput">今天想和朋友一起在上海 Citywalk，我们想吃炭萌虎烧烤，行程大概两三小时吧，还可以打卡一些类似 eau cafe 之类的小甜品。</textarea>
+          <div class="prompt-actions">
+            <span class="small-label">按 Enter 开始理解</span>
+            <button class="button" id="startBtn" onclick="startUnderstanding()">开始</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view hidden" id="clarifyView">
+      <div class="single">
+        <h1 id="clarifyTitle">我还需要确认几件事。</h1>
+        <p id="clarifyDesc">这些问题会影响能否把路线、排队、预约排顺。</p>
+        <div class="understood" id="intentTags"></div>
+        <div class="question-card">
+          <h2>补齐关键信息</h2>
+          <p>信息足够时会跳过这一步；需要确认时最多 4 个选择题，每题 4 个选项以内。</p>
+          <div class="questions" id="questions"></div>
+          <div class="clarify-actions">
+            <button class="button ghost" onclick="backToInput()">返回修改</button>
+            <button class="button" onclick="submitClarifications()">确认并开始规划</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view hidden" id="runningView">
+      <div class="runner">
+        <div class="small-label" id="runMeta">已提交确认项，预计 6 秒内完成</div>
+        <div class="runner-card">
+          <div class="agent-header">
+            <div class="pulse">⌕</div>
+            <div>
+              <h1 id="runTitle">正在理解需求。</h1>
+              <p id="runDesc">我会先把需求拆成可验证假设，再逐轮决定下一步要查什么事实。</p>
+            </div>
+          </div>
+          <div class="agent-principle">这里按 ReAct 展示：先说明当前思考，再展示实际行动，最后把工具返回的 observation 直接呈现出来，并进入下一轮判断。</div>
+          <div class="tool-pipeline" id="toolPipeline"></div>
+          <div class="thought-feed" id="thoughtFeed"></div>
+          <div class="tool-row" id="toolPills"></div>
+          <div class="tool-details hidden" id="toolDetails"></div>
+        </div>
+        <button class="button dark" style="margin-top:24px" onclick="toggleToolDetails()">查看原始工具日志</button>
+      </div>
+    </section>
+
+    <section class="view hidden" id="resultView"></section>
+    <section class="view hidden" id="reserveView"></section>
+    <section class="view hidden" id="shareView"></section>
+  </main>
+
+  <button class="assistant-fab" onclick="openCoachDrawer()">修改 / 继续说</button>
+  <div class="sheet-backdrop" onclick="closeCoachDrawer()"></div>
+  <aside class="bottom-sheet" aria-label="自然语言修改">
+    <div class="sheet-head">
+      <div>
+        <h2 id="sheetTitle">想调整哪里？</h2>
+        <p id="sheetHint">可以直接说：太赶了、别去甜品、预算低一点、换成室内。</p>
+      </div>
+      <button class="button ghost" onclick="closeCoachDrawer()">收起</button>
+    </div>
+    <textarea class="sheet-input" id="coachInput" placeholder="例如：我觉得这套太赶了，少安排一个点，烧烤保留，甜品换成不用排队的。"></textarea>
+    <div class="sheet-actions">
+      <button class="button ghost" onclick="closeCoachDrawer()">取消</button>
+      <button class="button" onclick="submitCoachMessage()">发送并调整</button>
+    </div>
+  </aside>
+
+  <script>
+    const state = {
+      input: '',
+      currentStep: 'input',
+      questions: [],
+      answers: {},
+      selectedServices: [],
+      report: null,
+      toolCalls: [],
+      toolDetailsOpen: false,
+      intent: null,
+      featuredIndex: 0,
+      swipeIndex: 0,
+      pipeline: {},
+      requestSeq: 0,
+    };
+
+    const sampleClarify = {
+      queue_strategy: '必须保留，接受代排队',
+      trip_priority: '少排队',
+      dessert_style: '像 eau cafe，安静有设计感',
+    };
+
+    const PIPELINE_STEPS = [
+      ['intent', '理解需求', '把自然语言变成城市、人数、硬约束'],
+      ['weather', '查天气', '判断是否适合 Citywalk / 室内替代'],
+      ['search', '搜门店', '解析指定餐厅和附近甜品咖啡'],
+      ['availability', '查排队', '确认座位、等位和可执行性'],
+      ['route', '算路线', '串起玩、吃、后续的顺序和路程'],
+      ['service', '查服务', '补充代排队、订座和履约动作'],
+      ['report', '生成方案', '基于工具事实组织推荐卡片'],
+    ];
+
+    function $(id) { return document.getElementById(id); }
+
+    function setStep(step) {
+      state.currentStep = step;
+      document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+      $(step + 'View').classList.remove('hidden');
+      document.querySelectorAll('.nav-step').forEach(s => s.classList.toggle('active', s.dataset.step === step));
+      updateCoachHint();
+    }
+
+    function fillExample(text) {
+      $('userInput').value = text;
+    }
+
+    function resetPipeline(activeId = 'intent') {
+      state.pipeline = {};
+      PIPELINE_STEPS.forEach(([id]) => {
+        state.pipeline[id] = { status: id === activeId ? 'active' : 'idle', note: '' };
+      });
+      renderPipeline();
+    }
+
+    function updatePipeline(id, status, note = '') {
+      if (!state.pipeline || !Object.keys(state.pipeline).length) resetPipeline();
+      if (!state.pipeline[id]) return;
+      state.pipeline[id] = { status, note };
+      renderPipeline();
+    }
+
+    function renderPipeline() {
+      const el = $('toolPipeline');
+      if (!el) return;
+      el.innerHTML = PIPELINE_STEPS.map(([id, title, desc]) => {
+        const item = state.pipeline[id] || { status: 'idle', note: '' };
+        const icon = item.status === 'done' ? '✓' : item.status === 'active' ? '…' : '·';
+        return `
+          <div class="pipeline-step ${item.status === 'active' ? 'active' : ''} ${item.status === 'done' ? 'done' : ''}">
+            <div class="pipeline-top"><span class="pipeline-icon">${icon}</span>${escapeHtml(title)}</div>
+            <small>${escapeHtml(item.note || desc)}</small>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function mapToolToPipeline(tool) {
+      if (tool === 'get_weather') return 'weather';
+      if (tool === 'resolve_poi' || tool === 'search_pois' || tool === 'search_nearby') return 'search';
+      if (tool === 'check_availability') return 'availability';
+      if (tool === 'get_distance' || tool === 'check_time_conflict') return 'route';
+      if (tool === 'list_extra_services' || tool === 'make_reservation' || tool === 'order_extra_service') return 'service';
+      return 'search';
+    }
+
+    function updateCoachHint() {
+      const copy = {
+        input: ['继续补充你的需求', '比如：预算低一点、不要排队、指定一个想去的店。'],
+        clarify: ['用一句话补充确认信息', '比如：就两个人，下午出发，餐厅必须保留。'],
+        running: ['正在执行中', '可以先记下你的修改，系统完成后会重新规划。'],
+        result: ['对方案不满意？直接说哪里要改', '比如：太赶了、少走路、甜品换一个、预算低一点。'],
+        reserve: ['预约前还可以改', '比如：不要订甜品，只帮我取烧烤的号。'],
+        share: ['分享前也可以改方案', '比如：生成一个更适合朋友看的版本，或换一个更好拍照的点。'],
+      }[state.currentStep] || ['想调整哪里？', '直接说你的修改要求。'];
+      $('sheetTitle').textContent = copy[0];
+      $('sheetHint').textContent = copy[1];
+    }
+
+    function openCoachDrawer() {
+      updateCoachHint();
+      document.body.classList.add('sheet-open');
+      setTimeout(() => $('coachInput').focus(), 80);
+    }
+
+    function closeCoachDrawer() {
+      document.body.classList.remove('sheet-open');
+    }
+
+    function submitCoachMessage() {
+      const text = $('coachInput').value.trim();
+      if (!text) return;
+      $('coachInput').value = '';
+      closeCoachDrawer();
+
+      if (state.currentStep === 'input') {
+        $('userInput').value = `${$('userInput').value.trim()} ${text}`.trim();
+        return;
+      }
+
+      state.input = `${buildFinalInput()}。补充修改：${text}`;
+      if (state.currentStep === 'clarify') {
+        startUnderstandingFromState();
+      } else {
+        state.answers = { ...state.answers, natural_revision: text };
+        runPlan();
+      }
+    }
+
+    function startUnderstandingFromState() {
+      $('userInput').value = state.input;
+      startUnderstanding();
+    }
+
+    function inferTags(input) {
+      const tags = [];
+      const city = input.match(/(上海|北京|广州|深圳|杭州|成都|南京|武汉|重庆|西安)/)?.[1] || '上海';
+      tags.push(city);
+      if (/朋友|同事|闺蜜|兄弟|伙伴/.test(input)) tags.push('朋友');
+      if (/孩子|小孩|娃|亲子|爸妈|父母/.test(input)) tags.push('家庭');
+      if (/两三|2.?3|2-3|三小时|3小时/.test(input)) tags.push('2-3 小时');
+      if (/citywalk|Citywalk|逛|漫步|街区/i.test(input)) tags.push('Citywalk');
+      if (/烧烤|烤肉|火锅|吃/.test(input)) tags.push('吃饭');
+      if (/甜品|咖啡|cafe|Cafe|下午茶/i.test(input)) tags.push('甜品 / 咖啡');
+      if (/室内|下雨|雨天/.test(input)) tags.push('室内优先');
+      return [...new Set(tags)].slice(0, 8);
+    }
+
+    function buildQuestions(input) {
+      const questions = [];
+      const hasSpecificRestaurant = /想吃|指定|必须吃|一定要吃/.test(input) || /炭萌虎|海底捞|绿波廊|外婆家|大牌档/.test(input);
+      const hasDuration = /(\d+|一|二|两|三|四|五|六)[\s~\-到至]*(\d+)?\s*[个小]?小时|两三小时|半天/.test(input);
+      const hasPriority = /少排队|少走路|好拍照|轻松|多逛|别太累/.test(input);
+      const hasDessert = /甜品|咖啡|cafe|下午茶/i.test(input);
+      const hasCity = /(上海|北京|广州|深圳|杭州|成都|南京|武汉|重庆|西安)/.test(input);
+
+      if (!hasCity) {
+        questions.push({
+          id: 'city',
+          title: '这次在哪个城市？',
+          options: [
+            ['上海', '默认演示城市'],
+            ['北京', '使用北京偏好'],
+            ['杭州', '周边城市'],
+            ['其他城市', '按 Mock 边界处理'],
+          ],
+        });
+      }
+
+      if (!hasDuration) {
+        questions.push({
+          id: 'duration',
+          title: '这趟大概多长时间？',
+          options: [
+            ['2-3 小时', '短线轻松局'],
+            ['4-6 小时', '完整半日安排'],
+            ['一下午', '节奏更松'],
+            ['不确定', '系统自动估算'],
+          ],
+        });
+      }
+
+      if (hasSpecificRestaurant) {
+        questions.push({
+          id: 'queue_strategy',
+          title: '指定餐厅如果排队久，怎么处理？',
+          options: [
+            ['必须保留', '接受代排队'],
+            ['少排队', '可换同类餐厅'],
+            ['两套对比', '原计划 + 备选'],
+            ['先吃再逛', '避开晚高峰'],
+          ],
+        });
+      }
+
+      if (!hasPriority) {
+        questions.push({
+          id: 'trip_priority',
+          title: '这趟更看重什么？',
+          options: [
+            ['好拍照', '路线更出片'],
+            ['少排队', '减少等待'],
+            ['少走路', '站点更近'],
+            ['多逛逛', '多放点点位'],
+          ],
+        });
+      }
+
+      if (hasDessert) {
+        questions.push({
+          id: 'dessert_style',
+          title: '甜品 / 咖啡更偏哪种？',
+          options: [
+            ['像 eau cafe', '安静、有设计感'],
+            ['网红打卡', '拍照优先'],
+            ['不用排队', '效率优先'],
+            ['可替换', '系统决定'],
+          ],
+        });
+      }
+
+      return questions.slice(0, 4);
+    }
+
+    function renderIntentTags(input) {
+      const tags = inferTags(input);
+      const hard = /炭萌虎|想吃|必须吃|指定/.test(input);
+      $('intentTags').innerHTML = [
+        hard ? '<span class="tag must">硬约束：指定餐厅</span>' : '',
+        ...tags.map(t => `<span class="tag">${escapeHtml(t)}</span>`),
+      ].join('');
+    }
+
+    function renderQuestions() {
+      $('questions').innerHTML = state.questions.map((q, qIndex) => `
+        <div class="question-block">
+          <h3>${qIndex + 1}. ${escapeHtml(q.title)}</h3>
+          <div class="option-row">
+            ${q.options.slice(0, 4).map((opt, i) => `
+              <button class="choice ${i === 0 ? 'active' : ''}" data-q="${q.id}" data-value="${escapeHtml(opt[0])}" onclick="selectChoice('${q.id}', this)">
+                <b>${escapeHtml(opt[0])}</b><span>${escapeHtml(opt[1])}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      state.questions.forEach(q => {
+        state.answers[q.id] = q.options[0][0];
+      });
+    }
+
+    function selectChoice(questionId, el) {
+      document.querySelectorAll(`[data-q="${questionId}"]`).forEach(btn => btn.classList.remove('active'));
+      el.classList.add('active');
+      state.answers[questionId] = el.dataset.value;
+    }
+
+    async function startUnderstanding() {
+      if ($('startBtn').disabled) return;
+      const input = $('userInput').value.trim();
+      if (!input) return;
+      const requestId = ++state.requestSeq;
+      state.input = input;
+      state.answers = {};
+      state.intent = null;
+      state.toolCalls = [];
+      resetPipeline('intent');
+      $('toolPills').innerHTML = '';
+      $('toolDetails').innerHTML = '';
+      $('thoughtFeed').innerHTML = '';
+      const startBtn = $('startBtn');
+      const oldBtnText = startBtn.textContent;
+      startBtn.disabled = true;
+      startBtn.textContent = 'AI 理解中';
+
+      try {
+        const res = await fetch('/api/clarify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ input }),
+        });
+        const data = await res.json();
+        if (requestId !== state.requestSeq) return;
+        if (data.success) {
+          state.intent = data.intent;
+          state.questions = normalizeQuestions(data.questions || []);
+        } else {
+          state.questions = buildQuestions(input);
+        }
+      } catch (_) {
+        if (requestId !== state.requestSeq) return;
+        state.questions = buildQuestions(input);
+      } finally {
+        if (requestId === state.requestSeq) {
+          startBtn.disabled = false;
+          startBtn.textContent = oldBtnText;
+        }
+      }
+
+      if (requestId !== state.requestSeq) return;
+      renderIntentTagsFromState(input);
+
+      if (state.questions.length === 0) {
+        runPlan(requestId);
+        return;
+      }
+
+      $('clarifyTitle').textContent = `我还需要确认 ${state.questions.length} 件事。`;
+      $('clarifyDesc').textContent = '这些选择会影响路线、排队、预约和是否替换备选。';
+      renderQuestions();
+      setStep('clarify');
+    }
+
+    function normalizeQuestions(questions) {
+      return questions.slice(0, 4).map(q => ({
+        id: q.id,
+        title: q.question || q.title,
+        options: (q.options || []).slice(0, 4).map(opt => {
+          if (typeof opt === 'string') return [opt, ''];
+          return [opt.label || '', opt.description || ''];
+        }).filter(opt => opt[0]),
+      })).filter(q => q.id && q.title && q.options.length);
+    }
+
+    function renderIntentTagsFromState(input) {
+      if (!state.intent) {
+        renderIntentTags(input);
+        return;
+      }
+      const tags = [
+        ...(state.intent.hard_constraints || []).slice(0, 1).map(x => `硬约束：${x}`),
+        state.intent.city,
+        state.intent.scenario,
+        `${state.intent.num_people || 2} 人`,
+        `${state.intent.time_window_hours || 3} 小时`,
+        ...(state.intent.tags || []),
+        ...(state.intent.soft_preferences || []).slice(0, 2),
+      ].filter(Boolean);
+      $('intentTags').innerHTML = tags.slice(0, 8).map((t, i) => `<span class="tag ${i === 0 ? 'must' : ''}">${escapeHtml(t)}</span>`).join('');
+    }
+
+    function backToInput() {
+      setStep('input');
+    }
+
+    function submitClarifications() {
+      runPlan(++state.requestSeq);
+    }
+
+    function buildFinalInput() {
+      return state.input;
+    }
+
+    async function runPlan(requestId = ++state.requestSeq) {
+      setStep('running');
+      state.report = null;
+      state.toolCalls = [];
+      state.selectedServices = [];
+      resetPipeline('intent');
+      $('toolPills').innerHTML = '';
+      $('toolDetails').innerHTML = '';
+      $('thoughtFeed').innerHTML = '';
+      $('runTitle').textContent = '正在理解需求。';
+      $('runDesc').textContent = '系统会调用 Mock 工具查店、查排队、算路线，再生成方案。';
+      $('runMeta').textContent = `已提交 ${Object.keys(state.answers).length} 个确认项，预计 6 秒内完成`;
+
+      try {
+        const res = await fetch('/api/plan/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ input: buildFinalInput(), clarifications: state.answers, auto_book: false }),
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            try {
+              if (requestId !== state.requestSeq) return;
+              handleEvent(JSON.parse(line.slice(6)));
+            } catch (_) {}
+          }
+        }
+      } catch (error) {
+        if (requestId !== state.requestSeq) return;
+        renderEmpty('请求失败', error.message || '后端服务没有响应。');
+      }
+    }
+
+    function handleEvent(event) {
+      if (event.stage === 'intent') {
+        if (event.status === 'processing') {
+          updatePipeline('intent', 'active', '正在抽取城市、人数、时间和硬约束');
+          $('runTitle').textContent = '正在理解需求。';
+        } else if (event.status === 'done') {
+          const intent = event.data || {};
+          updatePipeline('intent', 'done', `${intent.city || '上海'} / ${intent.num_people || 2} 人 / ${intent.scenario || 'general'}`);
+          updatePipeline('weather', 'active', '先看天气是否支持户外路线');
+          $('runTitle').textContent = '已理解需求，开始查可执行性。';
+          $('runDesc').textContent = `${intent.city || '上海'} · ${intent.num_people || 2} 人 · ${intent.scenario || 'general'} 场景。下一步先判断哪些事实会影响方案能不能执行。`;
+        }
+      }
+
+      if (event.stage === 'plan' && event.status === 'processing') {
+        updatePipeline('weather', 'active', '调用天气和场景约束');
+        $('runTitle').textContent = '正在查店、排队和路线。';
+      }
+
+      if (event.stage === 'react_round' && event.status === 'thinking') {
+        $('runTitle').textContent = `第 ${event.round} 轮：${event.goal || '规划下一步工具'}`;
+        $('runDesc').textContent = event.thought || '根据上一轮返回结果，决定下一步搜索和验证。';
+        appendThought(event.round, event.goal, event.thought, event.planned_tools || []);
+      }
+
+      if (event.stage === 'react_round' && event.status === 'observed') {
+        $('runMeta').textContent = `已完成 ${event.round} 轮搜索，累计 ${event.observation_count || 0} 条 observation`;
+        appendRoundObserved(event.round, event.observation_count || 0);
+      }
+
+      if (event.stage === 'tool_call') {
+        const pipelineId = mapToolToPipeline(event.tool);
+        if (event.status === 'calling') {
+          updatePipeline(pipelineId, 'active', `正在调用 ${event.tool}`);
+          appendToolCalling(event);
+        } else {
+          state.toolCalls.push(event);
+          updatePipeline(pipelineId, 'done', `${event.tool}: ${event.result_preview || '已返回'}`.slice(0, 58));
+          const nextMap = { weather: 'search', search: 'availability', availability: 'route', route: 'service', service: 'report' };
+          const next = nextMap[pipelineId];
+          if (next && state.pipeline[next]?.status !== 'done') {
+            updatePipeline(next, 'active', PIPELINE_STEPS.find(([id]) => id === next)?.[2] || '');
+          }
+          appendToolResult(event);
+          renderToolCalls();
+        }
+      }
+
+      if (event.stage === 'report' && event.status === 'processing') {
+        updatePipeline('report', 'active', '把工具事实组织成推荐卡');
+        $('runTitle').textContent = '正在生成最终方案。';
+      }
+
+      if (event.stage === 'plan' && event.status === 'synthesizing') {
+        updatePipeline('report', 'active', '把多轮 observation 收敛成路线');
+        $('runTitle').textContent = '正在把搜索结果收敛成路线。';
+        $('runDesc').textContent = event.message || '已拿到天气、门店、排队和路线事实，开始生成最终方案。';
+      }
+
+      if (event.stage === 'report' && event.status === 'done') {
+        updatePipeline('report', 'done', '标题、摘要和分享文案已生成');
+        state.report = event.data;
+        renderResult(event.data);
+        setStep('result');
+      }
+    }
+
+    function renderToolCalls() {
+      const latest = state.toolCalls.slice(-5);
+      $('toolPills').innerHTML = latest.map(t => `<span class="tool">${escapeHtml(t.tool)}</span>`).join('');
+      $('toolDetails').innerHTML = state.toolCalls.map(t => `
+        <div>${escapeHtml(t.tool)}(${escapeHtml(Object.values(t.params || {}).join(', '))}) -> ${escapeHtml(t.result_preview || '')}</div>
+      `).join('');
+    }
+
+    function appendThought(round, goal, thought, plannedTools = []) {
+      const feed = $('thoughtFeed');
+      if (!feed) return;
+      const toolHtml = plannedTools.length ? `
+        <div class="tool-plan-list">
+          ${plannedTools.map(t => `<span class="tool-plan-pill">${escapeHtml(describePlannedAction(t))}</span>`).join('')}
+        </div>
+      ` : '';
+      feed.insertAdjacentHTML('beforeend', `
+        <div class="thought-card react-thought">
+          <div class="thought-head"><span class="thought-badge">思考</span><span class="thought-title">Round ${round} · ${escapeHtml(goal || '规划下一步')}</span></div>
+          <div class="thought-body">${escapeHtml(thought || '')}</div>
+          <div class="thought-meta">${escapeHtml(summarizeThinking(round, plannedTools))}</div>
+          ${toolHtml}
+        </div>
+      `);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendToolCalling(event) {
+      const feed = $('thoughtFeed');
+      if (!feed) return;
+      feed.insertAdjacentHTML('beforeend', `
+        <div class="thought-card react-action">
+          <div class="thought-head"><span class="thought-badge">行动</span><span class="thought-title">调用 Mock API</span></div>
+          <div class="thought-body">${escapeHtml(describePlannedAction(event))}</div>
+          <div class="thought-meta">查询条件：${escapeHtml(readableParams(event.params || {}))}</div>
+        </div>
+      `);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendToolResult(event) {
+      const feed = $('thoughtFeed');
+      if (!feed) return;
+      feed.insertAdjacentHTML('beforeend', `
+        <div class="thought-card react-observation">
+          <div class="thought-head"><span class="thought-badge">观察</span><span class="thought-title">结果</span></div>
+          <div class="thought-body">${escapeHtml(readableObservation(event))}</div>
+        </div>
+      `);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendRoundObserved(round, count) {
+      const feed = $('thoughtFeed');
+      if (!feed) return;
+      feed.insertAdjacentHTML('beforeend', `
+        <div class="thought-card react-observation">
+          <div class="thought-head"><span class="thought-badge">观察</span><span class="thought-title">阶段小结</span></div>
+          <div class="thought-body">第 ${round} 轮 observation 已纳入上下文，当前累计 ${count} 条可用事实；下一轮会基于这些结果继续判断还缺什么。</div>
+        </div>
+      `);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function summarizeThinking(round, plannedTools = []) {
+      const actions = plannedTools.map(t => t.tool);
+      const checks = [];
+      if (actions.includes('get_weather')) checks.push('天气是否支持室外路线');
+      if (actions.includes('resolve_poi')) checks.push('用户点名地点能否定位');
+      if (actions.includes('search_pois') || actions.includes('search_nearby')) checks.push('是否有足够候选点');
+      if (actions.includes('check_availability')) checks.push('座位和排队是否可执行');
+      if (actions.includes('get_distance')) checks.push('路线距离是否装得下');
+      if (actions.includes('list_extra_services')) checks.push('预约/取号/代排队能否模拟履约');
+      const need = checks.length ? checks.join('、') : '下一步缺口';
+      if (round === 1) return `已知：用户目标和约束。还要确认：${need}。`;
+      return `已知：上一轮 observation。还要确认：${need}。`;
+    }
+
+    function describePlannedAction(item) {
+      const tool = item.tool;
+      const params = item.params || {};
+      if (tool === 'get_weather') return `先判断 ${params.city || '当前城市'} 的天气，决定 Citywalk 是否要保留室外主线。`;
+      if (tool === 'resolve_poi') return `确认“${params.name || '用户点名地点'}”是否能定位到具体门店，避免后面规划到不存在的位置。`;
+      if (tool === 'search_pois') {
+        const type = params.sub_type === 'extra' ? '甜品/咖啡收尾点' : params.sub_type === 'play' ? '可步行打卡点' : '候选地点';
+        return `补一组${type}，用于和用户点名地点组成可执行路线。`;
+      }
+      if (tool === 'search_nearby') return `围绕已确认地点找附近替代项，防止排队或距离失控。`;
+      if (tool === 'check_availability') return `验证核心门店是否还有座位/排队时长，决定要预约、取号还是换备选。`;
+      if (tool === 'get_distance') return `核算两站之间的步行成本，判断 2-3 小时是否装得下。`;
+      if (tool === 'list_extra_services') return `确认哪些履约动作可以模拟下单，比如预约、取号、代排队。`;
+      return `验证一个会影响方案可执行性的事实。`;
+    }
+
+    function readableToolName(tool) {
+      const map = {
+        get_weather: '天气是否适合户外',
+        resolve_poi: '用户点名地点是否在库',
+        search_pois: '同区域候选地点',
+        search_nearby: '附近可替换选择',
+        check_availability: '座位 / 排队可用性',
+        get_distance: '两站之间步行距离',
+        list_extra_services: '可执行服务',
+      };
+      return map[tool] || tool;
+    }
+
+    function readableParams(params) {
+      const values = Object.values(params || {}).filter(Boolean).join(' · ');
+      return values || '使用当前方案上下文';
+    }
+
+    function readableObservation(event) {
+      const data = event.result_data || parsePreview(event.result_preview);
+      const fallback = event.result_preview || '已返回';
+      if (event.tool === 'get_weather' && data) {
+        return `${data.city || '上海'} ${data.date || '周末'} ${data.condition || '天气可用'}，${data.temp_low || '--'}-${data.temp_high || '--'}℃；${data.tip || '适合继续规划户外路线'}。`;
+      }
+      if (event.tool === 'resolve_poi' && data) {
+        if (data.found === false) return `没有精确命中“${data.query || '该地点'}”，后续只能使用同类 Mock 候选兜底。`;
+        const poi = data.poi || data;
+        return `已定位到 ${poi.name || data.name || '目标地点'}，评分 ${poi.rating || '--'}，地址 ${poi.address || '已记录'}。`;
+      }
+      if ((event.tool === 'search_pois' || event.tool === 'search_nearby') && data) {
+        const list = Array.isArray(data) ? data : [data];
+        const names = list.slice(0, 3).map(x => x.name).filter(Boolean).join('、');
+        return `返回 ${list.length} 个候选：${names || '候选地点已记录'}。这些会用于备选和下一步排序。`;
+      }
+      if (event.tool === 'check_availability' && data) {
+        if (data.available) {
+          const queue = data.queue_wait_minutes != null ? `，预计等位 ${data.queue_wait_minutes} 分钟` : '';
+          return `可执行${queue}${data.seats_available != null ? `，剩余座位 ${data.seats_available}` : ''}。`;
+        }
+        return `暂不可直接执行：${data.reason || '库存或座位不足'}；建议 ${data.suggestion || '准备备选方案'}。`;
+      }
+      if (event.tool === 'get_distance' && data) return data.description || `距离 ${data.distance_km || '--'} 公里，预计 ${data.duration_minutes || '--'} 分钟。`;
+      if (event.tool === 'list_extra_services' && data) {
+        const list = Array.isArray(data) ? data : [data];
+        return `可模拟 ${list.length} 个履约动作：${list.slice(0, 3).map(x => x.name || x.service_name).filter(Boolean).join('、') || '预约/取号/代排队'}。`;
+      }
+      return fallback;
+    }
+
+    function parsePreview(text) {
+      if (!text) return null;
+      try {
+        return JSON.parse(text);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function toggleToolDetails() {
+      state.toolDetailsOpen = !state.toolDetailsOpen;
+      $('toolDetails').classList.toggle('hidden', !state.toolDetailsOpen);
+    }
+
+    function renderResult(report) {
+      const cards = report.schedule_cards || [];
+      if (!cards.length) {
+        renderEmpty(
+          '暂时没有找到完整方案',
+          report.summary || '当前 Mock 数据库可能没有覆盖你输入的门店或城市。可以换成上海、朋友、Citywalk、烧烤、甜品这类演示数据。'
+        );
+        return;
+      }
+
+      const totalHours = cards.length ? cards.reduce((sum, c) => sum + parseDuration(c.time), 0) : 0;
+      const routeTitle = cards.map(c => c.name).join(' -> ');
+      const eatCard = cards.find(c => c.type === 'eat') || cards[1] || cards[0];
+      const extraCard = cards.find(c => c.type === 'extra') || cards[cards.length - 1];
+      state.featuredIndex = 0;
+      $('resultView').innerHTML = `
+        <div class="plan">
+          <div class="map-card">
+            <span class="route"></span><span class="pin a"></span><span class="pin b"></span><span class="pin c"></span>
+            <div class="map-caption">
+              <b>${escapeHtml(report.title || '推荐方案')}</b>
+              <p>${escapeHtml(routeTitle || report.summary || '')}</p>
+              <div class="pill-row">
+                <span class="mini-pill">步行友好</span>
+                <span class="mini-pill">可代排队</span>
+                <span class="mini-pill">适合分享确认</span>
+              </div>
+            </div>
+          </div>
+          <div class="plan-card">
+            <div class="plan-card-scroll">
+              <span class="plan-kicker">AI 生成 · Mock 工具校验</span>
+              <h1>${escapeHtml(report.title || compactSummary(report))}</h1>
+              <p class="plan-summary">${escapeHtml(report.summary || compactSummary(report))}</p>
+              <div class="metrics">
+                <div class="metric"><span>总时长</span><b>${totalHours ? totalHours.toFixed(1) + 'h' : '约 ' + cards.length + ' 站'}</b></div>
+                <div class="metric"><span>预算</span><b>¥${report.total_budget || 0}</b></div>
+                <div class="metric"><span>工具</span><b>${state.toolCalls.length}</b></div>
+              </div>
+              <div class="plan-scroll">
+                <div id="featuredReco">${renderFeaturedReco(cards[0], 0, cards.length)}</div>
+                <div class="route-story">
+                  <div class="story-cell"><span>天气</span><b>${escapeHtml((report.weather_tip || '多云，适合出门').replace(/^🌤\\s*/, '').slice(0, 18))}</b></div>
+                  <div class="story-cell"><span>主目标</span><b>${escapeHtml(eatCard?.name || '吃饭打卡')}</b></div>
+                  <div class="story-cell"><span>收尾</span><b>${escapeHtml(extraCard?.name || '甜品咖啡')}</b></div>
+                </div>
+                <div class="poi-list">
+                  ${cards.map((card, index) => renderPoiCard(card, index)).join('')}
+                </div>
+                <div class="ops-grid">
+                  <div class="op-card"><span>排队处理</span><b>${escapeHtml(getQueueText(eatCard))}</b></div>
+                  <div class="op-card"><span>预约动作</span><b>确认后模拟订座 / 取号</b></div>
+                  <div class="op-card"><span>分享协同</span><b>朋友可滑动确认或换备选</b></div>
+                </div>
+                ${renderWarnings(report.warnings || [])}
+              </div>
+            </div>
+            <div class="reserve-actions">
+              <button class="button dark" onclick="setStep('input')">换一个需求</button>
+              <button class="button" onclick="renderReserve()">下一步预约</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFeaturedReco(card, index, total) {
+      if (!card) return '';
+      const reviews = (card.reviews || []).slice(0, 2);
+      const highlights = (card.highlights || []).slice(0, 3);
+      return `
+        <section class="featured-reco">
+          <div class="poi-art ${escapeHtml(card.type || 'play')}">
+            <span class="photo-time">${escapeHtml(card.time || `第 ${index + 1} 站`)}</span>
+          </div>
+          <div class="featured-body">
+            <div class="featured-head">
+              <div>
+                <span class="plan-kicker" style="background:rgba(255,255,255,.14)">主推 ${index + 1} / ${total}</span>
+                <h2>${escapeHtml(card.name)}</h2>
+              </div>
+              <span class="rating">★ ${escapeHtml(String(card.rating || '4.6'))}</span>
+            </div>
+            <p class="featured-reason">${escapeHtml(buildRecoReason(card, index))}</p>
+            <div class="pill-row">
+              ${highlights.map(h => `<span class="mini-pill">${escapeHtml(h)}</span>`).join('')}
+            </div>
+            <div class="review-stack">
+              ${(reviews.length ? reviews : [getQueueText(card)]).map(r => `<div class="review-chip">用户评价摘录：${escapeHtml(r)}</div>`).join('')}
+            </div>
+            <div class="featured-actions">
+              <button class="tiny-action primary" onclick="nextFeaturedReco()">下一条</button>
+              <button class="tiny-action" onclick="openCoachDrawer()">不满意，改一下</button>
+              <button class="tiny-action" onclick="renderReserve()">预约 / 取号</button>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function nextFeaturedReco() {
+      const cards = state.report?.schedule_cards || [];
+      if (!cards.length) return;
+      state.featuredIndex = ((state.featuredIndex || 0) + 1) % cards.length;
+      $('featuredReco').innerHTML = renderFeaturedReco(cards[state.featuredIndex], state.featuredIndex, cards.length);
+    }
+
+    function buildRecoReason(card, index) {
+      const role = card.type === 'eat'
+        ? '这是整条路线的主锚点，系统优先保留你点名想吃的店，同时把取号和下一站步行时间算进来。'
+        : card.type === 'extra'
+          ? '这一步用来做收尾，不把行程拉太长，适合吃完之后短暂停留、拍照或等朋友确认。'
+          : '这一步负责把 Citywalk 的氛围打开，先用低成本、好走的街区把朋友局热起来。';
+      const tip = (card.tips || [])[0];
+      return `${role}${tip ? ` ${tip}` : ''}`;
+    }
+
+    function renderPoiCard(card, index) {
+      const highlights = (card.highlights || []).slice(0, 3);
+      const tips = (card.tips || []).slice(0, 2);
+      const quote = (card.reviews || [])[0] || tips[0] || card.price_info || '';
+      return `
+        <article class="poi-card">
+          <div class="poi-art ${escapeHtml(card.type || 'play')}">
+            <span class="photo-time">${escapeHtml(card.time || `第 ${index + 1} 站`)}</span>
+          </div>
+          <div class="poi-body">
+            <div class="poi-head">
+              <h3>${index + 1}. ${escapeHtml(card.name)}</h3>
+              <span class="rating">★ ${escapeHtml(String(card.rating || '4.6'))}</span>
+            </div>
+            <p class="poi-meta">${escapeHtml(card.address || '')} · ${escapeHtml(card.price_info || '')}</p>
+            <div class="pill-row">
+              ${(highlights.length ? highlights : tips).slice(0, 3).map(h => `<span class="mini-pill">${escapeHtml(h)}</span>`).join('')}
+            </div>
+            ${quote ? `<p class="quote">“${escapeHtml(quote)}”</p>` : ''}
+          </div>
+        </article>
+      `;
+    }
+
+    function getQueueText(card) {
+      if (!card) return '按可用性自动处理';
+      const queueTip = (card.tips || []).find(t => /等位|排队|代排/.test(t));
+      return queueTip || '无需额外等待';
+    }
+
+    function renderWarnings(warnings) {
+      if (!warnings.length) return '';
+      return `<div class="warn">${warnings.map(escapeHtml).join('<br>')}</div>`;
+    }
+
+    function compactSummary(report) {
+      const cards = report.schedule_cards || [];
+      if (!cards.length) return report.title || '推荐方案';
+      const first = cards[0]?.name || '第一站';
+      const last = cards[cards.length - 1]?.name || '最后一站';
+      return `${cards.length} 站方案：${first} 到 ${last}`;
+    }
+
+    function renderReserve() {
+      const report = state.report || {};
+      const cards = report.schedule_cards || [];
+      const services = report.extra_services_available || [];
+      $('reserveView').innerHTML = `
+        <div class="reserve-flow">
+          <div class="reserve-card">
+            <h1>确认后，我会帮你完成这些事。</h1>
+            <div class="reserve-list">
+              ${cards.map(card => `
+                <div class="reserve-row">
+                  <span>${escapeHtml(card.name)}</span>
+                  <b>${escapeHtml(card.time || '待确认')}</b>
+                </div>
+              `).join('')}
+              ${services.slice(0, 3).map(service => `
+                <label class="reserve-row" style="cursor:pointer">
+                  <span>${escapeHtml(service.name)} · ¥${service.price}</span>
+                  <input type="checkbox" value="${escapeHtml(service.service_id)}" onchange="toggleService(this)">
+                </label>
+              `).join('')}
+            </div>
+            <div class="warn">当前预订和下单由 Mock API 模拟，适合演示完整链路。真实环境可替换为美团内部交易、排队和履约服务。</div>
+            <div class="reserve-actions">
+              <button class="button dark" onclick="setStep('result')">先不预约</button>
+              <button class="button" id="bookBtn" onclick="bookPlan()">确认执行</button>
+            </div>
+          </div>
+        </div>
+      `;
+      setStep('reserve');
+    }
+
+    function toggleService(input) {
+      if (input.checked) {
+        state.selectedServices.push(input.value);
+      } else {
+        state.selectedServices = state.selectedServices.filter(v => v !== input.value);
+      }
+    }
+
+    async function bookPlan() {
+      const btn = $('bookBtn');
+      btn.disabled = true;
+      btn.textContent = '执行中...';
+
+      runMockBookingFlow();
+    }
+
+    function runMockBookingFlow() {
+      setStep('running');
+      resetPipeline('service');
+      $('runMeta').textContent = 'Mock API 执行中，不再调用 AI';
+      $('runTitle').textContent = '正在执行预约和取号。';
+      $('runDesc').textContent = '这一步只调用假的预订、代排队和履约接口，直接返回执行结果。';
+      $('toolPills').innerHTML = '';
+      $('toolDetails').innerHTML = '';
+
+      const report = state.report || {};
+      const eatCard = (report.schedule_cards || []).find(c => c.type === 'eat');
+      const steps = [
+        { tool: 'make_reservation', text: `${eatCard?.name || '餐厅'} 取号成功` },
+        { tool: 'queue_service', text: '代排队服务已接单' },
+        { tool: 'sync_calendar', text: '行程卡片已生成' },
+      ];
+
+      steps.forEach((item, index) => {
+        setTimeout(() => {
+          state.toolCalls.push({
+            stage: 'tool_call',
+            tool: item.tool,
+            params: { mock: true },
+            result_preview: item.text,
+          });
+          renderToolCalls();
+          updatePipeline('service', index === steps.length - 1 ? 'done' : 'active', item.text);
+          if (index === steps.length - 1) updatePipeline('report', 'done', '执行结果已写入分享页');
+          $('runTitle').textContent = item.text;
+          if (index === steps.length - 1) {
+            state.report = {
+              ...report,
+              reservations: [{ status: 'Mock 已预约', poi_name: eatCard?.name || '炭萌虎烧烤', message: item.text }],
+            };
+            setTimeout(() => {
+              renderShare();
+              setStep('share');
+            }, 650);
+          }
+        }, 650 * (index + 1));
+      });
+    }
+
+    function renderShare() {
+      const report = state.report || {};
+      const shareText = report.share_text || '方案已生成，发给朋友确认一下。';
+      $('shareView').innerHTML = `
+        <div class="share-decision">
+          <div class="invite-preview">
+            <div>
+              <span class="plan-kicker">分享前确认</span>
+              <div class="invite-card">
+                <div>
+                  <h2>${escapeHtml(report.title || '周末方案已生成')}</h2>
+                  <p style="color:rgba(255,255,255,.72);line-height:1.6;margin:16px 0 0">${escapeHtml(shareText)}</p>
+                </div>
+                <div class="invite-link">meituan://weekend-agent/share/demo-citywalk</div>
+              </div>
+            </div>
+            <div class="pill-row">
+              <span class="mini-pill">生成邀请页</span>
+              <span class="mini-pill">朋友加入</span>
+              <span class="mini-pill">滑动确认</span>
+            </div>
+          </div>
+          <div class="share-panel">
+            <h1>要邀请朋友一起确认吗？</h1>
+            <p class="plan-summary" style="margin-top:16px">系统会生成一个可分享的方案页。朋友进入后可以像刷卡一样右滑同意、左滑换备选，最后汇总成可执行版本。</p>
+            <div class="friend-row"><span>当前方案</span><b>${escapeHtml((report.schedule_cards || []).length)} 站</b></div>
+            <div class="friend-row"><span>默认邀请</span><div class="avatars"><span class="avatar">L</span><span class="avatar">Y</span><span class="avatar">M</span></div></div>
+            <div class="friend-row"><span>协同方式</span><b>Tinder 式滑动</b></div>
+            <div class="reserve-actions">
+              <button class="button dark" onclick="setStep('result')">暂不分享</button>
+              <button class="button" onclick="beginShareFlow()">生成邀请</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function beginShareFlow() {
+      const report = state.report || {};
+      $('shareView').innerHTML = `
+        <div class="share-decision">
+          <div class="invite-preview">
+            <div>
+              <span class="plan-kicker">正在生成分享页</span>
+              <div class="invite-card">
+                <div>
+                  <h2>${escapeHtml(report.title || '周末方案')}</h2>
+                  <p style="color:rgba(255,255,255,.72);line-height:1.6;margin:16px 0 0">已生成朋友可查看的 HTML 方案页，正在等待朋友加入。</p>
+                </div>
+                <div class="invite-link">share.html?plan=citywalk-bbq-dessert</div>
+              </div>
+            </div>
+            <button class="button" onclick="renderShareSwipe()">跳过等待，进入滑动</button>
+          </div>
+          <div class="share-panel">
+            <h1>邀请已发出。</h1>
+            <div class="join-stream" id="joinStream">
+              <div class="join-line active">生成精美 HTML 分享页...</div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const steps = [
+        '复制邀请链接到群聊...',
+        '朋友 L 打开方案页，正在看路线...',
+        '朋友 Y 加入，停留在炭萌虎烧烤卡片...',
+        '朋友 M 加入，开始滑动确认...',
+      ];
+      steps.forEach((text, index) => {
+        setTimeout(() => {
+          const row = document.createElement('div');
+          row.className = 'join-line active';
+          row.textContent = text;
+          $('joinStream')?.appendChild(row);
+          if (index === steps.length - 1) {
+            setTimeout(renderShareSwipe, 900);
+          }
+        }, 700 * (index + 1));
+      });
+    }
+
+    function renderShareSwipe() {
+      const report = state.report || {};
+      const shareText = report.share_text || '方案已生成，发给朋友确认一下。';
+      state.swipeIndex = 0;
+      const firstCard = (report.schedule_cards || [])[0];
+      $('shareView').innerHTML = `
+        <div class="share-grid">
+          <div class="tinder">
+            <div class="tinder-title"><span>朋友正在滑动确认</span><span id="swipeCount">1 / ${Math.max((report.schedule_cards || []).length, 1)}</span></div>
+            <div class="swipe-card" id="swipeCard">
+              <div class="food-art"></div>
+              <div class="swipe-body">
+                <h2 id="swipeTitle">${escapeHtml(firstCard?.name || '方案确认')}</h2>
+                <p id="swipeDesc">右滑表示同意，左滑表示想换一个。这个交互用于朋友协同确认。</p>
+                <div class="examples" style="margin-top:16px"><span class="chip">好拍照</span><span class="chip">少排队</span></div>
+              </div>
+            </div>
+            <div class="swipe-actions"><button class="round" onclick="swipe('skipped')">×</button><button class="round" onclick="swipe('liked')">✓</button></div>
+          </div>
+          <div class="share-summary">
+            <h1>${escapeHtml(report.title || '周末方案')}</h1>
+            <p style="color:var(--soft-ink);line-height:1.6;margin:14px 0 24px">朋友打开后可以滑动确认地点和备选项，系统汇总偏好后生成最终版。</p>
+            <div class="friend-row"><span>参与朋友</span><div class="avatars"><span class="avatar">L</span><span class="avatar">Y</span><span class="avatar">M</span></div></div>
+            <div class="friend-row"><span>核心方案</span><b>等待确认</b></div>
+            <div class="friend-row"><span>预约状态</span><b>${escapeHtml((report.reservations || [])[0]?.status || 'Mock 已生成')}</b></div>
+            <div class="share-text">${escapeHtml(shareText)}</div>
+            <button class="button" style="width:100%;margin-top:22px" onclick="copyShare()">复制分享文案</button>
+          </div>
+        </div>
+      `;
+      initSwipeDrag();
+    }
+
+    function swipe(kind) {
+      const card = $('swipeCard');
+      card.className = `swipe-card ${kind}`;
+      setTimeout(() => {
+        card.className = 'swipe-card';
+        const cards = (state.report?.schedule_cards || []);
+        state.swipeIndex = cards.length ? (state.swipeIndex + 1) % cards.length : 0;
+        const current = cards[state.swipeIndex];
+        $('swipeTitle').textContent = current?.name || '备选方案';
+        $('swipeDesc').textContent = kind === 'liked'
+          ? `已记录偏好：${current?.name || '这一站'}。继续确认下一站。`
+          : `已标记想替换：${current?.name || '这一站'}。系统会保留备选。`;
+        $('swipeCount').textContent = `${cards.length ? state.swipeIndex + 1 : 1} / ${Math.max(cards.length, 1)}`;
+      }, 260);
+    }
+
+    function initSwipeDrag() {
+      const card = $('swipeCard');
+      if (!card) return;
+      let startX = 0;
+      let startY = 0;
+      let dx = 0;
+      let dy = 0;
+      let dragging = false;
+
+      const move = event => {
+        if (!dragging) return;
+        dx = event.clientX - startX;
+        dy = event.clientY - startY;
+        const rotate = Math.max(-14, Math.min(14, dx / 18));
+        card.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${rotate}deg)`;
+        card.style.opacity = String(Math.max(.45, 1 - Math.abs(dx) / 420));
+      };
+
+      const up = () => {
+        if (!dragging) return;
+        dragging = false;
+        card.classList.remove('dragging');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        if (dx > 110) {
+          card.style.transform = '';
+          card.style.opacity = '';
+          swipe('liked');
+        } else if (dx < -110) {
+          card.style.transform = '';
+          card.style.opacity = '';
+          swipe('skipped');
+        } else {
+          card.style.transform = '';
+          card.style.opacity = '';
+        }
+      };
+
+      card.addEventListener('pointerdown', event => {
+        dragging = true;
+        startX = event.clientX;
+        startY = event.clientY;
+        dx = 0;
+        dy = 0;
+        card.setPointerCapture?.(event.pointerId);
+        card.classList.add('dragging');
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
+    }
+
+    async function copyShare() {
+      const text = state.report?.share_text || '';
+      if (!text) return;
+      try { await navigator.clipboard.writeText(text); } catch (_) {}
+    }
+
+    function renderEmpty(title, message) {
+      $('resultView').innerHTML = `
+        <div class="empty">
+          <h1>${escapeHtml(title)}</h1>
+          <p>${escapeHtml(message)}</p>
+          <div class="reserve-actions">
+            <button class="button dark" onclick="setStep('input')">返回修改</button>
+            <button class="button" onclick="fillExample('今天想和朋友在上海 Citywalk，想吃烧烤，再打卡小甜品，行程两三小时。'); setStep('input')">使用演示需求</button>
+          </div>
+        </div>
+      `;
+      setStep('result');
+    }
+
+    function parseDuration(timeRange) {
+      if (!timeRange || !timeRange.includes(' - ')) return 0;
+      const [start, end] = timeRange.split(' - ');
+      const toMin = t => {
+        const [h, m] = t.split(':').map(Number);
+        return h * 60 + m;
+      };
+      return Math.max(0, (toMin(end) - toMin(start)) / 60);
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    $('userInput').addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        startUnderstanding();
+      }
+    });
+  </script>
+</body>
+</html>

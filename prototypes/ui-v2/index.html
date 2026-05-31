@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Progressive Weekend Agent Prototype</title>
+  <style>
+    :root {
+      --ink: #171717;
+      --sub: #66615a;
+      --muted: #918a80;
+      --line: #e7dfd1;
+      --paper: #fffaf2;
+      --soft: #f6efe3;
+      --card: #ffffff;
+      --yellow: #ffd22e;
+      --yellow-strong: #f2b900;
+      --green: #28aa73;
+      --red: #e85d4a;
+      --blue: #4277e7;
+      --shadow: 0 18px 55px rgba(44, 34, 16, .10);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3eee5;
+      color: var(--ink);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    .page {
+      width: 1440px;
+      min-height: 2100px;
+      padding: 56px;
+      background:
+        linear-gradient(180deg, rgba(255,255,255,.65), rgba(255,255,255,0) 360px),
+        #f3eee5;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 48px;
+      margin-bottom: 34px;
+    }
+
+    .top h1 {
+      margin: 0;
+      max-width: 720px;
+      font-size: 46px;
+      line-height: 1.08;
+      letter-spacing: 0;
+    }
+
+    .top p {
+      margin: 0;
+      max-width: 520px;
+      color: var(--sub);
+      font-size: 18px;
+      line-height: 1.7;
+    }
+
+    .stage {
+      background: rgba(255,255,255,.84);
+      border: 1px solid rgba(62, 49, 25, .10);
+      box-shadow: var(--shadow);
+      border-radius: 20px;
+      padding: 28px;
+      margin-bottom: 44px;
+    }
+
+    .browser {
+      min-height: 840px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--paper);
+      border: 1px solid var(--line);
+    }
+
+    .bar {
+      height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 22px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,.74);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+    }
+
+    .mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--yellow);
+      color: #111;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+    }
+
+    .nav {
+      display: flex;
+      gap: 18px;
+      color: var(--sub);
+      font-size: 14px;
+    }
+
+    .workspace {
+      padding: 42px 52px;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 34px;
+    }
+
+    .left-flow {
+      display: grid;
+      align-content: start;
+      gap: 26px;
+    }
+
+    .hero {
+      min-height: 260px;
+      display: grid;
+      align-content: center;
+      gap: 24px;
+    }
+
+    .hero h2 {
+      margin: 0;
+      max-width: 760px;
+      font-size: 54px;
+      line-height: 1.04;
+      letter-spacing: 0;
+    }
+
+    .hero-copy {
+      max-width: 620px;
+      color: var(--sub);
+      font-size: 19px;
+      line-height: 1.55;
+    }
+
+    .ask-box {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 8px 26px rgba(44, 34, 16, .06);
+    }
+
+    .ask-text {
+      color: #2f2d29;
+      font-size: 18px;
+      line-height: 1.55;
+      min-height: 82px;
+    }
+
+    .ask-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-top: 1px solid #f0e8db;
+      padding-top: 14px;
+    }
+
+    .hint-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .hint {
+      padding: 8px 11px;
+      border-radius: 999px;
+      background: #f5f0e8;
+      color: var(--sub);
+      font-size: 13px;
+    }
+
+    button {
+      border: none;
+      cursor: default;
+      font: inherit;
+    }
+
+    .primary {
+      border-radius: 999px;
+      background: var(--yellow);
+      padding: 12px 20px;
+      font-weight: 800;
+      color: #16130b;
+    }
+
+    .secondary {
+      border-radius: 999px;
+      background: #171717;
+      color: white;
+      padding: 12px 18px;
+      font-weight: 760;
+    }
+
+    .insight {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .mini-title {
+      margin: 0 0 14px;
+      font-size: 18px;
+      font-weight: 850;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+
+    .tag {
+      padding: 8px 11px;
+      border-radius: 999px;
+      background: #f5f0e8;
+      font-size: 13px;
+      color: #38342f;
+    }
+
+    .tag.strong {
+      background: #171717;
+      color: white;
+    }
+
+    .clarify-card {
+      background: #fff3bf;
+      border: 1px solid #ecd16b;
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .clarify-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 16px;
+    }
+
+    .clarify-head h3 {
+      margin: 0;
+      font-size: 22px;
+    }
+
+    .question-note {
+      color: #6b5d26;
+      font-size: 14px;
+    }
+
+    .option-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .option {
+      background: white;
+      border: 1px solid rgba(96, 74, 9, .18);
+      border-radius: 10px;
+      padding: 14px;
+      min-height: 92px;
+    }
+
+    .option b {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 15px;
+    }
+
+    .option span {
+      color: var(--sub);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .option.active {
+      background: #171717;
+      color: white;
+      border-color: #171717;
+    }
+
+    .option.active span { color: rgba(255,255,255,.72); }
+
+    .agent-strip {
+      background: #171717;
+      color: white;
+      border-radius: 12px;
+      padding: 16px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .agent-strip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .agent-now {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+    }
+
+    .pulse {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--yellow);
+      box-shadow: 0 0 0 7px rgba(255,210,46,.18);
+    }
+
+    .tool-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tool-pill {
+      background: rgba(255,255,255,.09);
+      color: #d9d9d9;
+      border-radius: 999px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .result {
+      display: grid;
+      grid-template-columns: 1.05fr .95fr;
+      gap: 20px;
+    }
+
+    .result-card,
+    .route-card,
+    .right-panel {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .result-title {
+      display: flex;
+      align-items: start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .result-title h3 {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.12;
+    }
+
+    .score {
+      width: 54px;
+      height: 54px;
+      border-radius: 16px;
+      background: var(--yellow);
+      display: grid;
+      place-items: center;
+      font-weight: 950;
+      font-size: 18px;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .metric {
+      background: #f7f1e8;
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .metric b { font-size: 17px; }
+
+    .timeline {
+      display: grid;
+      gap: 10px;
+    }
+
+    .stop {
+      display: grid;
+      grid-template-columns: 66px 1fr auto;
+      gap: 12px;
+      align-items: center;
+      padding: 13px 0;
+      border-top: 1px solid #f0e8db;
+    }
+
+    .stop-time {
+      color: var(--red);
+      font-weight: 850;
+      font-size: 13px;
+    }
+
+    .stop h4 {
+      margin: 0 0 5px;
+      font-size: 16px;
+    }
+
+    .stop p {
+      margin: 0;
+      color: var(--sub);
+      font-size: 13px;
+    }
+
+    .state {
+      border-radius: 999px;
+      background: #eaf8f1;
+      color: #09734f;
+      padding: 7px 9px;
+      font-size: 12px;
+      font-weight: 760;
+      white-space: nowrap;
+    }
+
+    .map {
+      height: 274px;
+      border-radius: 10px;
+      background:
+        linear-gradient(135deg, rgba(255,210,46,.72), rgba(40,170,115,.24)),
+        repeating-linear-gradient(36deg, rgba(255,255,255,.58) 0 10px, rgba(255,255,255,.12) 10px 20px);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .road {
+      position: absolute;
+      left: 62px;
+      top: 150px;
+      width: 410px;
+      height: 5px;
+      background: #171717;
+      border-radius: 999px;
+      transform: rotate(-14deg);
+    }
+
+    .map-pin {
+      width: 30px;
+      height: 30px;
+      background: white;
+      border: 8px solid var(--red);
+      border-radius: 999px;
+      position: absolute;
+      box-shadow: 0 8px 22px rgba(0,0,0,.12);
+    }
+
+    .p1 { left: 74px; top: 150px; }
+    .p2 { left: 235px; top: 106px; border-color: var(--yellow-strong); }
+    .p3 { right: 66px; top: 76px; border-color: var(--green); }
+
+    .right-panel {
+      align-self: start;
+      position: sticky;
+      top: 24px;
+    }
+
+    .side-section {
+      padding: 18px 0;
+      border-bottom: 1px solid #f0e8db;
+    }
+
+    .side-section:first-child { padding-top: 0; }
+
+    .side-section:last-child { border-bottom: 0; }
+
+    .reservation-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 9px 0;
+      font-size: 14px;
+    }
+
+    .risk {
+      background: #fff1eb;
+      color: #a43222;
+      border-radius: 8px;
+      padding: 12px;
+      line-height: 1.55;
+      font-size: 13px;
+    }
+
+    .mini-tools {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .mini-tool {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--sub);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+
+    .states-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+    }
+
+    .phone {
+      height: 690px;
+      border: 10px solid #151515;
+      border-radius: 38px;
+      background: var(--paper);
+      padding: 22px;
+      overflow: hidden;
+    }
+
+    .phone h3 {
+      margin: 0;
+      font-size: 27px;
+      line-height: 1.12;
+    }
+
+    .phone-copy {
+      color: var(--sub);
+      line-height: 1.5;
+      margin: 12px 0 20px;
+      font-size: 15px;
+    }
+
+    .mobile-ask {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 15px;
+      line-height: 1.5;
+      margin-top: 22px;
+    }
+
+    .mobile-option {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+
+    .mobile-option.active {
+      background: #171717;
+      color: white;
+      border-color: #171717;
+    }
+
+    .mini-map {
+      height: 136px;
+      border-radius: 12px;
+      background:
+        linear-gradient(135deg, rgba(255,210,46,.72), rgba(66,119,231,.22)),
+        repeating-linear-gradient(42deg, rgba(255,255,255,.55) 0 12px, rgba(255,255,255,.12) 12px 24px);
+      margin: 18px 0;
+    }
+
+    .share-card {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px;
+      margin-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="top">
+      <h1>新版方向：渐进式本地生活 Agent</h1>
+      <p>把工作台收起来，主界面只回答用户当前最关心的一件事。工具过程可展开给评委看，但不在默认视图里抢注意力。</p>
+    </section>
+
+    <section class="stage">
+      <div class="browser">
+        <div class="bar">
+          <div class="brand"><span class="mark">美</span> 周末办事 Agent</div>
+          <div class="nav"><span>我的方案</span><span>分享</span><span>工具记录</span></div>
+        </div>
+
+        <div class="workspace">
+          <div class="left-flow">
+            <section class="hero">
+              <h2>说一句话，周末安排就能往前走。</h2>
+              <div class="hero-copy">先理解你要什么；信息不够时只问一个关键问题；确认后再查店、查排队、排路线。</div>
+              <div class="ask-box">
+                <div class="ask-text">今天想和朋友一起在上海 Citywalk，我们想吃炭萌虎烧烤，行程大概两三小时吧，还可以打卡一些类似 eau cafe 之类的小甜品。</div>
+                <div class="ask-actions">
+                  <div class="hint-chips">
+                    <span class="hint">朋友</span>
+                    <span class="hint">上海</span>
+                    <span class="hint">两三小时</span>
+                    <span class="hint">指定烧烤</span>
+                  </div>
+                  <button class="primary">理解需求</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="insight">
+              <h3 class="mini-title">我先理解成这样</h3>
+              <div class="tag-row">
+                <span class="tag strong">必须：炭萌虎烧烤</span>
+                <span class="tag">上海</span>
+                <span class="tag">朋友 2 人</span>
+                <span class="tag">2-3 小时</span>
+                <span class="tag">Citywalk</span>
+                <span class="tag">甜品 / 咖啡</span>
+              </div>
+            </section>
+
+            <section class="clarify-card">
+              <div class="clarify-head">
+                <h3>炭萌虎如果排队久，你更想怎么处理？</h3>
+                <span class="question-note">只确认这个关键偏好</span>
+              </div>
+              <div class="option-list">
+                <div class="option active"><b>必须保留</b><span>接受代排队或压缩前面行程</span></div>
+                <div class="option"><b>少排队优先</b><span>可以换附近同类烧烤</span></div>
+                <div class="option"><b>先给我两套</b><span>原计划和少排队方案一起看</span></div>
+              </div>
+            </section>
+
+            <section class="agent-strip">
+              <div class="agent-strip-top">
+                <div class="agent-now"><span class="pulse"></span>正在查座位和附近甜品</div>
+                <button class="secondary">展开工具过程</button>
+              </div>
+              <div class="tool-pills">
+                <span class="tool-pill">resolve_poi</span>
+                <span class="tool-pill">check_queue</span>
+                <span class="tool-pill">search_nearby</span>
+                <span class="tool-pill">get_route</span>
+              </div>
+            </section>
+
+            <section class="result">
+              <div class="result-card">
+                <div class="result-title">
+                  <h3>安福路轻松局</h3>
+                  <div class="score">92</div>
+                </div>
+                <div class="summary-grid">
+                  <div class="metric"><span>总时长</span><b>2h 45m</b></div>
+                  <div class="metric"><span>人均</span><b>¥180</b></div>
+                  <div class="metric"><span>步行</span><b>1.8km</b></div>
+                </div>
+                <div class="timeline">
+                  <div class="stop">
+                    <div class="stop-time">15:00</div>
+                    <div><h4>武康路-安福路 Citywalk</h4><p>保留拍照点，压缩到 45 分钟</p></div>
+                    <span class="state">轻松</span>
+                  </div>
+                  <div class="stop">
+                    <div class="stop-time">15:55</div>
+                    <div><h4>eau cafe 风格甜品店</h4><p>步行 9 分钟，当前排队 8 分钟</p></div>
+                    <span class="state">可打卡</span>
+                  </div>
+                  <div class="stop">
+                    <div class="stop-time">16:45</div>
+                    <div><h4>炭萌虎烧烤</h4><p>排队 28 分钟，可启用代排队</p></div>
+                    <span class="state">可执行</span>
+                  </div>
+                </div>
+              </div>
+              <div class="route-card">
+                <div class="map"><span class="road"></span><span class="map-pin p1"></span><span class="map-pin p2"></span><span class="map-pin p3"></span></div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="right-panel">
+            <div class="side-section">
+              <h3 class="mini-title">当前只需要你确认</h3>
+              <div class="reservation-row"><span>代排队</span><b>¥30</b></div>
+              <div class="reservation-row"><span>预计入座</span><b>17:00 前</b></div>
+              <button class="primary" style="width:100%;margin-top:14px">确认并预约</button>
+            </div>
+            <div class="side-section">
+              <h3 class="mini-title">风险提示</h3>
+              <div class="risk">炭萌虎排队 28 分钟。如果不使用代排队，整段行程可能超过 3 小时。</div>
+            </div>
+            <div class="side-section">
+              <h3 class="mini-title">工具过程</h3>
+              <div class="mini-tools">
+                <div class="mini-tool"><span>resolve_poi</span><b>命中</b></div>
+                <div class="mini-tool"><span>check_queue</span><b>28m</b></div>
+                <div class="mini-tool"><span>search_nearby</span><b>5</b></div>
+                <div class="mini-tool"><span>estimate_time</span><b>2h45m</b></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="top">
+      <h1>同一套流程的移动端状态</h1>
+      <p>移动端不展示后台式三栏，只保留当前状态：输入、一个反问、一个方案。所有复杂信息都变成可展开的抽屉。</p>
+    </section>
+
+    <section class="states-grid">
+      <div class="phone">
+        <h3>今天想怎么安排？</h3>
+        <p class="phone-copy">输入一句自然语言，系统只在必要时追问。</p>
+        <div class="mobile-ask">今天想和朋友一起在上海 Citywalk，想吃炭萌虎烧烤，行程两三小时，还想打卡小甜品。</div>
+        <div class="hint-chips" style="margin-top:18px">
+          <span class="hint">朋友聚会</span>
+          <span class="hint">亲子半日</span>
+          <span class="hint">下雨天</span>
+          <span class="hint">少排队</span>
+        </div>
+        <button class="primary" style="width:100%;margin-top:260px">开始</button>
+      </div>
+
+      <div class="phone">
+        <h3>只差一个确认</h3>
+        <p class="phone-copy">识别到你指定了炭萌虎烧烤。如果排队久，优先保留还是换同类？</p>
+        <div class="mobile-option active">必须保留，接受代排队</div>
+        <div class="mobile-option">少排队优先，可以替换</div>
+        <div class="mobile-option">给我两套方案对比</div>
+        <div class="agent-strip" style="margin-top:180px">
+          <div class="agent-now"><span class="pulse"></span>等待确认后开始查店</div>
+        </div>
+      </div>
+
+      <div class="phone">
+        <h3>安福路轻松局</h3>
+        <p class="phone-copy">2h45m，人均约 ¥180。炭萌虎保留，甜品可替换。</p>
+        <div class="mini-map"></div>
+        <div class="share-card"><b>15:00 Citywalk</b><br><span style="color:var(--sub)">武康路到安福路，45 分钟</span></div>
+        <div class="share-card"><b>15:55 甜品打卡</b><br><span style="color:var(--sub)">步行 9 分钟，排队 8 分钟</span></div>
+        <div class="share-card"><b>16:45 炭萌虎烧烤</b><br><span style="color:var(--sub)">代排队可用，预计 17:00 入座</span></div>
+        <button class="primary" style="width:100%;margin-top:18px">确认并生成分享页</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

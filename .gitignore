@@ -1,0 +1,25 @@
+.DS_Store
+**/.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments and secrets
+.env
+*.env
+!*.env.example
+demo/.env
+.venv/
+venv/
+
+# Node / frontend scratch
+node_modules/
+dist/
+build/
+
+# Local logs
+*.log

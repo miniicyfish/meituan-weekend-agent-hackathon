@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weekend Agent Progressive Prototype v3</title>
+  <style>
+    :root {
+      --ink: #171717;
+      --soft-ink: #4e4a43;
+      --muted: #857d70;
+      --line: #e8dfcf;
+      --paper: #fff9ef;
+      --surface: #ffffff;
+      --wash: #f4eddf;
+      --yellow: #ffd23f;
+      --yellow-deep: #e8ad00;
+      --green: #22a873;
+      --red: #e95b46;
+      --blue: #4376e8;
+      --shadow: 0 26px 80px rgba(50, 38, 13, .12);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #efe8dc;
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    .deck {
+      width: 1440px;
+      padding: 40px;
+      display: grid;
+      gap: 44px;
+      background:
+        radial-gradient(circle at 15% 4%, rgba(255, 210, 63, .18), transparent 320px),
+        radial-gradient(circle at 92% 18%, rgba(34, 168, 115, .12), transparent 360px),
+        #efe8dc;
+    }
+
+    .page-note {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 40px;
+    }
+
+    .page-note h1 {
+      margin: 0;
+      font-size: 36px;
+      line-height: 1.08;
+      letter-spacing: 0;
+    }
+
+    .page-note p {
+      margin: 0;
+      max-width: 520px;
+      color: var(--soft-ink);
+      line-height: 1.65;
+      font-size: 16px;
+    }
+
+    .app {
+      width: 1360px;
+      height: 820px;
+      background: var(--paper);
+      border: 1px solid rgba(68, 50, 18, .12);
+      border-radius: 28px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .topbar {
+      height: 64px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,.72);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 850;
+      font-size: 16px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--yellow);
+      display: grid;
+      place-items: center;
+      font-weight: 950;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .nav-step {
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: transparent;
+    }
+
+    .nav-step.active {
+      background: #171717;
+      color: white;
+    }
+
+    .center {
+      height: calc(100% - 64px);
+      padding: 54px;
+      display: grid;
+      place-items: center;
+    }
+
+    .hero-grid {
+      width: 100%;
+      max-width: 1040px;
+      display: grid;
+      grid-template-columns: .95fr 1.05fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    .hero-copy h2,
+    .single h2 {
+      margin: 0;
+      font-size: 58px;
+      line-height: 1.03;
+      letter-spacing: 0;
+    }
+
+    .hero-copy p,
+    .single > p {
+      margin: 22px 0 0;
+      color: var(--soft-ink);
+      font-size: 19px;
+      line-height: 1.58;
+    }
+
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 30px;
+    }
+
+    .chip {
+      border-radius: 999px;
+      background: #f1eadf;
+      color: #524c44;
+      padding: 10px 13px;
+      font-size: 14px;
+    }
+
+    .prompt {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 22px;
+      min-height: 280px;
+      display: grid;
+      align-content: space-between;
+      box-shadow: 0 12px 36px rgba(42, 30, 9, .06);
+    }
+
+    .prompt-text {
+      font-size: 22px;
+      line-height: 1.55;
+      color: #2b2925;
+    }
+
+    .prompt-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      border-top: 1px solid #f0e8dc;
+      padding-top: 18px;
+    }
+
+    .small-label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .button {
+      border: none;
+      border-radius: 999px;
+      padding: 14px 22px;
+      font: inherit;
+      font-weight: 850;
+      color: #171717;
+      background: var(--yellow);
+    }
+
+    .button.dark {
+      background: #171717;
+      color: white;
+    }
+
+    .single {
+      width: 100%;
+      max-width: 880px;
+    }
+
+    .understood {
+      margin-top: 28px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .tag {
+      border-radius: 999px;
+      padding: 10px 13px;
+      background: #f3eee6;
+      color: #3e3931;
+      font-weight: 650;
+      font-size: 14px;
+    }
+
+    .tag.must {
+      background: #171717;
+      color: white;
+    }
+
+    .question-card {
+      margin-top: 28px;
+      background: #fff2bd;
+      border: 1px solid #eacb5c;
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+
+    .question-card h3 {
+      margin: 0 0 6px;
+      font-size: 28px;
+    }
+
+    .question-card p {
+      margin: 0 0 20px;
+      color: #665821;
+      line-height: 1.55;
+    }
+
+    .choices {
+      display: grid;
+      gap: 18px;
+    }
+
+    .question-block {
+      background: rgba(255,255,255,.54);
+      border: 1px solid rgba(92, 72, 12, .12);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .question-block h4 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+
+    .option-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .choice {
+      min-height: 82px;
+      border: 1px solid rgba(92, 72, 12, .18);
+      border-radius: 14px;
+      background: white;
+      padding: 13px;
+    }
+
+    .choice.active {
+      background: #171717;
+      color: white;
+      border-color: #171717;
+    }
+
+    .choice b {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 14px;
+    }
+
+    .choice span {
+      color: var(--soft-ink);
+      font-size: 12px;
+      line-height: 1.38;
+    }
+
+    .choice.active span { color: rgba(255,255,255,.72); }
+
+    .runner {
+      width: 100%;
+      max-width: 820px;
+      text-align: center;
+    }
+
+    .runner-card {
+      margin-top: 30px;
+      background: #171717;
+      color: white;
+      border-radius: 24px;
+      padding: 34px;
+      box-shadow: 0 20px 70px rgba(0,0,0,.18);
+    }
+
+    .pulse {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 22px;
+      border-radius: 999px;
+      background: var(--yellow);
+      box-shadow: 0 0 0 18px rgba(255,210,63,.13), 0 0 0 36px rgba(255,210,63,.06);
+      display: grid;
+      place-items: center;
+      font-size: 26px;
+    }
+
+    .runner-card h3 {
+      margin: 0;
+      font-size: 32px;
+      line-height: 1.15;
+    }
+
+    .runner-card p {
+      margin: 14px auto 0;
+      max-width: 560px;
+      color: rgba(255,255,255,.68);
+      line-height: 1.6;
+    }
+
+    .tool-row {
+      margin-top: 26px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .tool {
+      border-radius: 999px;
+      background: rgba(255,255,255,.09);
+      color: rgba(255,255,255,.8);
+      padding: 9px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+
+    .plan {
+      width: 100%;
+      max-width: 1040px;
+      display: grid;
+      grid-template-columns: .92fr 1.08fr;
+      gap: 28px;
+      align-items: stretch;
+    }
+
+    .map-card,
+    .plan-card,
+    .reserve-card,
+    .share-summary {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: 0 12px 36px rgba(42, 30, 9, .05);
+    }
+
+    .map-card {
+      min-height: 500px;
+      background:
+        linear-gradient(135deg, rgba(255,210,63,.68), rgba(34,168,115,.20)),
+        repeating-linear-gradient(35deg, rgba(255,255,255,.54) 0 16px, rgba(255,255,255,.12) 16px 32px);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .route {
+      position: absolute;
+      left: 96px;
+      top: 270px;
+      width: 470px;
+      height: 6px;
+      border-radius: 999px;
+      background: #171717;
+      transform: rotate(-18deg);
+    }
+
+    .pin {
+      position: absolute;
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      background: white;
+      border: 10px solid var(--red);
+      box-shadow: 0 10px 26px rgba(0,0,0,.16);
+    }
+
+    .pin.a { left: 120px; top: 278px; }
+    .pin.b { left: 310px; top: 208px; border-color: var(--yellow-deep); }
+    .pin.c { right: 92px; top: 145px; border-color: var(--green); }
+
+    .map-caption {
+      position: absolute;
+      left: 26px;
+      right: 26px;
+      bottom: 26px;
+      border-radius: 16px;
+      padding: 18px;
+      background: rgba(255,255,255,.82);
+      backdrop-filter: blur(14px);
+    }
+
+    .map-caption b { font-size: 20px; }
+    .map-caption p { margin: 8px 0 0; color: var(--soft-ink); line-height: 1.5; }
+
+    .plan-card h2,
+    .reserve-card h2,
+    .share-summary h2 {
+      margin: 0;
+      font-size: 38px;
+      line-height: 1.1;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 20px 0;
+    }
+
+    .metric {
+      background: #f4eee5;
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .metric span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+    .metric b { font-size: 20px; }
+
+    .timeline {
+      display: grid;
+      gap: 0;
+      border-top: 1px solid #eee5d8;
+    }
+
+    .stop {
+      display: grid;
+      grid-template-columns: 70px 1fr auto;
+      gap: 14px;
+      align-items: center;
+      padding: 18px 0;
+      border-bottom: 1px solid #eee5d8;
+    }
+
+    .time {
+      color: var(--red);
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .stop h4 { margin: 0 0 5px; font-size: 18px; }
+    .stop p { margin: 0; color: var(--soft-ink); font-size: 14px; }
+
+    .state {
+      border-radius: 999px;
+      background: #eaf8f1;
+      color: #08764f;
+      padding: 8px 10px;
+      font-weight: 800;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .reserve-flow {
+      width: 100%;
+      max-width: 760px;
+    }
+
+    .reserve-card {
+      text-align: left;
+    }
+
+    .reserve-list {
+      margin-top: 24px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .reserve-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px;
+      border-radius: 14px;
+      background: #f7f1e8;
+      font-size: 16px;
+    }
+
+    .warn {
+      margin-top: 20px;
+      padding: 16px;
+      border-radius: 14px;
+      background: #fff0ea;
+      color: #9d3526;
+      line-height: 1.55;
+    }
+
+    .reserve-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    .reserve-actions .button { flex: 1; }
+
+    .share-grid {
+      width: 100%;
+      max-width: 1060px;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 28px;
+      align-items: stretch;
+    }
+
+    .tinder {
+      position: relative;
+      min-height: 590px;
+      border-radius: 26px;
+      background: #151515;
+      color: white;
+      padding: 28px;
+      overflow: hidden;
+    }
+
+    .tinder-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 900;
+      font-size: 18px;
+    }
+
+    .swipe-card {
+      position: absolute;
+      width: 390px;
+      height: 490px;
+      left: 50%;
+      top: 54%;
+      transform: translate(-50%, -50%) rotate(-4deg);
+      border-radius: 28px;
+      background: white;
+      color: #171717;
+      overflow: hidden;
+      box-shadow: 0 32px 90px rgba(0,0,0,.36);
+    }
+
+    .food-art {
+      height: 260px;
+      background:
+        radial-gradient(circle at 35% 45%, #ffdf82 0 50px, transparent 52px),
+        radial-gradient(circle at 62% 36%, #ea6b44 0 46px, transparent 48px),
+        radial-gradient(circle at 55% 66%, #7a3d22 0 70px, transparent 72px),
+        linear-gradient(135deg, #2b1b12, #76513b);
+    }
+
+    .swipe-body { padding: 22px; }
+    .swipe-body h3 { margin: 0 0 8px; font-size: 28px; }
+    .swipe-body p { margin: 0; color: var(--soft-ink); line-height: 1.55; }
+
+    .swipe-actions {
+      position: absolute;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 16px;
+    }
+
+    .round {
+      width: 58px;
+      height: 58px;
+      border-radius: 999px;
+      border: none;
+      background: white;
+      font-size: 24px;
+      font-weight: 900;
+    }
+
+    .share-summary {
+      min-height: 590px;
+    }
+
+    .friend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 0;
+      border-bottom: 1px solid #eee5d8;
+      color: var(--soft-ink);
+    }
+
+    .friend-row b { color: var(--ink); }
+
+    .avatars {
+      display: flex;
+      align-items: center;
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: var(--yellow);
+      border: 2px solid white;
+      margin-left: -9px;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+    }
+
+    .avatar:first-child { margin-left: 0; }
+
+    .mobile-strip {
+      width: 100%;
+      max-width: 1080px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 26px;
+    }
+
+    .phone {
+      height: 610px;
+      border: 10px solid #151515;
+      border-radius: 38px;
+      background: var(--paper);
+      padding: 22px;
+      overflow: hidden;
+    }
+
+    .phone h3 {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.12;
+    }
+
+    .phone p {
+      color: var(--soft-ink);
+      line-height: 1.52;
+      margin: 12px 0 20px;
+    }
+
+    .mobile-card {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 16px;
+      margin-top: 12px;
+      line-height: 1.5;
+    }
+
+    .question-progress {
+      display: flex;
+      gap: 6px;
+      margin: 18px 0;
+    }
+
+    .question-progress span {
+      height: 6px;
+      flex: 1;
+      border-radius: 999px;
+      background: #eee3d0;
+    }
+
+    .question-progress span.active {
+      background: var(--yellow);
+    }
+  </style>
+</head>
+<body>
+  <main class="deck">
+    <section class="page-note">
+      <h1>桌面页 1：只做输入</h1>
+      <p>没有侧栏，没有工具日志。用户进入后只看到一个明确任务：把需求说出来。</p>
+    </section>
+    <section class="app">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+        <div class="nav"><span class="nav-step active">输入</span><span class="nav-step">确认</span><span class="nav-step">执行</span><span class="nav-step">方案</span></div>
+      </div>
+      <div class="center">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <h2>今天想怎么安排？</h2>
+            <p>说一句话就行。系统会先理解你的硬约束，必要时只问一个关键问题。</p>
+            <div class="examples">
+              <span class="chip">朋友 Citywalk + 烧烤</span>
+              <span class="chip">亲子半日，少走路</span>
+              <span class="chip">下雨天室内约会</span>
+              <span class="chip">爸妈来上海吃饭逛逛</span>
+            </div>
+          </div>
+          <div class="prompt">
+            <div class="prompt-text">今天想和朋友一起在上海 Citywalk，我们想吃炭萌虎烧烤，行程大概两三小时吧，还可以打卡一些类似 eau cafe 之类的小甜品。</div>
+            <div class="prompt-actions">
+              <span class="small-label">按 Enter 开始理解</span>
+              <button class="button">开始</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-note">
+      <h1>桌面页 2：最多 4 个选择题</h1>
+      <p>反问由系统判断是否必要。信息足够时直接规划；信息不足时最多问 4 题，每题最多 4 个选项。</p>
+    </section>
+    <section class="app">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+        <div class="nav"><span class="nav-step">输入</span><span class="nav-step active">确认</span><span class="nav-step">执行</span><span class="nav-step">方案</span></div>
+      </div>
+      <div class="center">
+        <div class="single">
+          <h2>我还需要确认 3 件事。</h2>
+          <p>这些问题会影响能否在 2-3 小时内把「Citywalk、甜品、烧烤」排顺。</p>
+          <div class="understood">
+            <span class="tag must">必须：炭萌虎烧烤</span>
+            <span class="tag">上海</span>
+            <span class="tag">朋友 2 人</span>
+            <span class="tag">2-3 小时</span>
+            <span class="tag">Citywalk</span>
+            <span class="tag">甜品 / 咖啡</span>
+          </div>
+          <div class="question-card">
+            <h3>补齐关键信息</h3>
+            <p>系统只问影响规划结果的问题。最多 4 个选择题，每题 4 个选项以内。</p>
+            <div class="choices">
+              <div class="question-block">
+                <h4>1. 炭萌虎如果排队久，怎么处理？</h4>
+                <div class="option-row">
+                  <div class="choice active"><b>必须保留</b><span>接受代排队</span></div>
+                  <div class="choice"><b>少排队</b><span>可换同类烧烤</span></div>
+                  <div class="choice"><b>两套对比</b><span>原计划 + 备选</span></div>
+                  <div class="choice"><b>先吃再逛</b><span>避开晚高峰</span></div>
+                </div>
+              </div>
+              <div class="question-block">
+                <h4>2. 这趟更看重什么？</h4>
+                <div class="option-row">
+                  <div class="choice"><b>好拍照</b><span>路线更出片</span></div>
+                  <div class="choice active"><b>少排队</b><span>减少等待</span></div>
+                  <div class="choice"><b>少走路</b><span>站点更近</span></div>
+                  <div class="choice"><b>多逛逛</b><span>多放点点位</span></div>
+                </div>
+              </div>
+              <div class="question-block">
+                <h4>3. 甜品店的要求？</h4>
+                <div class="option-row">
+                  <div class="choice active"><b>像 eau cafe</b><span>安静、有设计感</span></div>
+                  <div class="choice"><b>网红打卡</b><span>拍照优先</span></div>
+                  <div class="choice"><b>不用排队</b><span>效率优先</span></div>
+                  <div class="choice"><b>可替换</b><span>系统决定</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-note">
+      <h1>桌面页 3：确认后进入执行</h1>
+      <p>用户提交选择题后，系统开始调用工具。工具调用过程不是默认信息流，只作为“查看过程”入口。</p>
+    </section>
+    <section class="app">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+        <div class="nav"><span class="nav-step">输入</span><span class="nav-step">确认</span><span class="nav-step active">执行</span><span class="nav-step">方案</span></div>
+      </div>
+      <div class="center">
+        <div class="runner">
+          <div class="small-label">已提交 3 个确认项，预计 6 秒内完成</div>
+          <div class="runner-card">
+            <div class="pulse">⌕</div>
+            <h3>正在查炭萌虎的排队状态和附近甜品。</h3>
+            <p>会同时检查路线时长，避免方案超过你说的两三小时。</p>
+            <div class="tool-row">
+              <span class="tool">resolve_poi</span>
+              <span class="tool">check_queue</span>
+              <span class="tool">search_nearby</span>
+              <span class="tool">get_route</span>
+            </div>
+          </div>
+          <button class="button dark" style="margin-top:24px">展开工具过程</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-note">
+      <h1>桌面页 4：只展示一套最优方案</h1>
+      <p>默认只展示一个推荐方案和一个地图概览。备选、工具记录、详细解释都作为次级入口。</p>
+    </section>
+    <section class="app">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+        <div class="nav"><span class="nav-step">输入</span><span class="nav-step">确认</span><span class="nav-step">执行</span><span class="nav-step active">方案</span></div>
+      </div>
+      <div class="center">
+        <div class="plan">
+          <div class="map-card">
+            <span class="route"></span><span class="pin a"></span><span class="pin b"></span><span class="pin c"></span>
+            <div class="map-caption">
+              <b>安福路轻松局</b>
+              <p>武康路 Citywalk -> 甜品打卡 -> 炭萌虎烧烤。全程步行约 1.8km。</p>
+            </div>
+          </div>
+          <div class="plan-card">
+            <h2>2 小时 45 分，把炭萌虎保留下来。</h2>
+            <div class="metrics">
+              <div class="metric"><span>总时长</span><b>2h45m</b></div>
+              <div class="metric"><span>人均</span><b>¥180</b></div>
+              <div class="metric"><span>排队</span><b>28m</b></div>
+            </div>
+            <div class="timeline">
+              <div class="stop"><span class="time">15:00</span><div><h4>武康路-安福路 Citywalk</h4><p>保留拍照点，压缩到 45 分钟。</p></div><span class="state">轻松</span></div>
+              <div class="stop"><span class="time">15:55</span><div><h4>eau cafe 风格甜品店</h4><p>步行 9 分钟，当前排队 8 分钟。</p></div><span class="state">可打卡</span></div>
+              <div class="stop"><span class="time">16:45</span><div><h4>炭萌虎烧烤</h4><p>使用代排队，预计 17:00 前入座。</p></div><span class="state">可执行</span></div>
+            </div>
+            <div class="reserve-actions">
+              <button class="button dark">换一个方案</button>
+              <button class="button">下一步预约</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-note">
+      <h1>桌面页 5：预约排队单独成页</h1>
+      <p>预约不是挤在结果页右侧，而是在用户决定后进入单独确认页。</p>
+    </section>
+    <section class="app">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+        <div class="nav"><span class="nav-step">方案</span><span class="nav-step active">预约</span><span class="nav-step">分享</span></div>
+      </div>
+      <div class="center">
+        <div class="reserve-flow">
+          <div class="reserve-card">
+            <h2>确认后，我会帮你完成这 3 件事。</h2>
+            <div class="reserve-list">
+              <div class="reserve-row"><span>炭萌虎烧烤 2 人桌</span><b>预计 17:00 前入座</b></div>
+              <div class="reserve-row"><span>代排队服务</span><b>¥30</b></div>
+              <div class="reserve-row"><span>生成朋友分享页</span><b>可投票确认</b></div>
+            </div>
+            <div class="warn">如果不使用代排队，整段行程大概率超过 3 小时；使用代排队后总时长约 2 小时 45 分。</div>
+            <div class="reserve-actions">
+              <button class="button dark">先不预约</button>
+              <button class="button">确认执行</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-note">
+      <h1>桌面页 6：Tinder 式分享不能丢</h1>
+      <p>分享页不是普通海报，而是朋友可以左右滑确认偏好的协同页；最后回收偏好生成最终方案。</p>
+    </section>
+    <section class="app">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark">美</span> 周末办事 Agent</div>
+        <div class="nav"><span class="nav-step">方案</span><span class="nav-step">预约</span><span class="nav-step active">分享</span></div>
+      </div>
+      <div class="center">
+        <div class="share-grid">
+          <div class="tinder">
+            <div class="tinder-title"><span>朋友正在滑动确认</span><span>2 / 5</span></div>
+            <div class="swipe-card">
+              <div class="food-art"></div>
+              <div class="swipe-body">
+                <h3>甜品备选：MONDOLI</h3>
+                <p>离炭萌虎步行 7 分钟，比 eau cafe 少排队 12 分钟。</p>
+                <div class="examples" style="margin-top:16px"><span class="chip">好拍照</span><span class="chip">少排队</span></div>
+              </div>
+            </div>
+            <div class="swipe-actions"><button class="round">×</button><button class="round">✓</button></div>
+          </div>
+          <div class="share-summary">
+            <h2>周六安福路小局</h2>
+            <p style="color:var(--soft-ink);line-height:1.6;margin:14px 0 24px">朋友打开后可以滑动确认地点和备选项，系统汇总偏好后生成最终版。</p>
+            <div class="friend-row"><span>参与朋友</span><div class="avatars"><span class="avatar">L</span><span class="avatar">Y</span><span class="avatar">M</span></div></div>
+            <div class="friend-row"><span>炭萌虎烧烤</span><b>3/3 同意</b></div>
+            <div class="friend-row"><span>甜品备选</span><b>2 人喜欢 MONDOLI</b></div>
+            <div class="friend-row"><span>代排队</span><b>待 1 人确认</b></div>
+            <button class="button" style="width:100%;margin-top:28px">生成最终分享页</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-note">
+      <h1>移动端只保留同样的逐步状态</h1>
+      <p>移动端没有压缩版工作台，只有输入、反问、方案三个核心状态。</p>
+    </section>
+    <section class="mobile-strip">
+      <div class="phone">
+        <h3>今天想怎么安排？</h3>
+        <p>输入一句话，系统会在必要时追问。</p>
+        <div class="mobile-card">今天想和朋友一起在上海 Citywalk，想吃炭萌虎烧烤，行程两三小时，还想打卡小甜品。</div>
+        <button class="button" style="width:100%;margin-top:300px">开始</button>
+      </div>
+      <div class="phone">
+        <h3>问题 1 / 3</h3>
+        <p>炭萌虎如果排队久，怎么处理？最多 4 个选项，选择后进入下一题。</p>
+        <div class="question-progress"><span class="active"></span><span></span><span></span></div>
+        <div class="mobile-card" style="background:#171717;color:white">必须保留，接受代排队</div>
+        <div class="mobile-card">少排队优先，可以替换</div>
+        <div class="mobile-card">给我两套方案对比</div>
+        <div class="mobile-card">调整顺序，先吃再逛</div>
+      </div>
+      <div class="phone">
+        <h3>安福路轻松局</h3>
+        <p>2h45m，人均约 ¥180。炭萌虎保留，甜品可替换。</p>
+        <div class="mobile-card"><b>15:00 Citywalk</b><br>武康路到安福路，45 分钟</div>
+        <div class="mobile-card"><b>15:55 甜品打卡</b><br>步行 9 分钟，排队 8 分钟</div>
+        <div class="mobile-card"><b>16:45 炭萌虎烧烤</b><br>代排队可用，预计 17:00 入座</div>
+        <button class="button" style="width:100%;margin-top:24px">确认并分享</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
