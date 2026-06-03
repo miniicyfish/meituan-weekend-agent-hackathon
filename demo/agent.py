@@ -1,7 +1,8 @@
 """
-Agent 核心逻辑 v2 —— 对齐赛题06：周末闲时活动规划
-四阶段：Intent → Plan(玩→吃→额外活动) → Execute → Report
-支持：人群画像约束、三段式链路、附加服务、分享文案、一键执行
+Agent shared modules —— 对齐赛题06：周末闲时活动规划
+
+主 ReAct 编排在 app.py：Intent -> ReAct Loop -> Observation Planner -> Execute -> Report。
+本文件保留意图解析、执行、报告生成，以及 plan_trip 确定性 planner 兜底。
 """
 
 import re
@@ -185,6 +186,24 @@ def _as_list(value) -> list:
     return [str(value)]
 
 
+def _append_named_poi_once(named_pois: list, name: str, role: str, required: bool) -> None:
+    name = (name or "").strip(" ，,。；;")
+    if not name:
+        return
+    for existing in named_pois:
+        if not isinstance(existing, dict):
+            continue
+        existing_name = str(existing.get("name", ""))
+        if name in existing_name or existing_name in name:
+            if role and existing.get("role") in ("", "unknown", None):
+                existing["role"] = role
+            if len(name) > len(existing_name):
+                existing["name"] = name
+            existing["required"] = bool(existing.get("required") or required)
+            return
+    named_pois.append({"name": name, "role": role, "required": required})
+
+
 def parse_intent(user_input: str, clarifications: dict | None = None) -> dict:
     """LLM-first intent parser with deterministic fallback.
 
@@ -209,7 +228,9 @@ def parse_intent(user_input: str, clarifications: dict | None = None) -> dict:
                 }, ensure_ascii=False),
             )
             if isinstance(llm_result, dict):
-                intent["city"] = llm_result.get("city") or intent["city"]
+                city = llm_result.get("city")
+                if city in ("上海", "北京", "广州", "深圳", "杭州", "成都", "南京", "武汉", "重庆", "西安"):
+                    intent["city"] = city
                 intent["scenario"] = llm_result.get("scenario") or intent["scenario"]
                 intent["suitable_for"] = intent["scenario"] if intent["scenario"] in ("friends", "family", "couple") else intent.get("suitable_for", "")
                 intent["num_people"] = int(llm_result.get("num_people") or intent["num_people"] or 2)
@@ -242,12 +263,19 @@ def parse_intent(user_input: str, clarifications: dict | None = None) -> dict:
     # Deterministic named-entity fallback for golden demo cases.
     named_pois = list(intent.get("named_pois", []))
     raw = user_input.lower()
-    if "炭萌虎" in user_input and not any("炭萌虎" in str(p) for p in named_pois):
-        named_pois.append({"name": "炭萌虎烧烤", "role": "restaurant", "required": True})
-    if "eau" in raw and not any("eau" in str(p).lower() for p in named_pois):
-        named_pois.append({"name": "eau cafe 风格甜品店", "role": "dessert", "required": False})
-    if ("武康路" in user_input or "安福路" in user_input or "citywalk" in raw) and not any("武康路" in str(p) for p in named_pois):
-        named_pois.append({"name": "武康路-安福路街区漫步", "role": "activity", "required": False})
+    if "炭萌虎" in user_input:
+        _append_named_poi_once(named_pois, "炭萌虎烧烤", "restaurant", True)
+    if "eau" in raw:
+        _append_named_poi_once(named_pois, "eau cafe 风格甜品店", "dessert", False)
+    if "武康路" in user_input or "安福路" in user_input or "citywalk" in raw:
+        _append_named_poi_once(named_pois, "武康路-安福路街区漫步", "activity", False)
+
+    for pattern, role in (
+        (r"(?:想吃|要吃|吃)\s*([^，,。；;]{2,18}?(?:烧烤|烤肉|火锅|餐厅|小馆|饭店))", "restaurant"),
+        (r"(?:想去|要去|去|想喝|喝)\s*([^，,。；;]{2,18}?(?:咖啡店|咖啡|甜品店|甜品|cafe))", "dessert"),
+    ):
+        for match in re.finditer(pattern, user_input, flags=re.IGNORECASE):
+            _append_named_poi_once(named_pois, match.group(1), role, required=(role == "restaurant"))
     intent["named_pois"] = named_pois
     if "两三小时" in user_input or "两三个小时" in user_input:
         intent["time_window_hours"] = 2.5
@@ -261,7 +289,7 @@ def parse_intent(user_input: str, clarifications: dict | None = None) -> dict:
 
 
 # ============================================================
-# Stage 2: Plan 方案规划（三段式：玩→吃→额外活动）
+# Fallback Planner: 确定性方案规划（三段式：玩→吃→额外活动）
 # ============================================================
 
 def plan_trip(intent: dict) -> dict:
@@ -601,6 +629,9 @@ def generate_report(plan: dict, execution: dict = None) -> dict:
         "reservations": [],
         "services": [],
         "extra_services_available": plan.get("extra_services_available", []),
+        "evidence_notes": plan.get("evidence_notes", []),
+        "planner_mode": plan.get("planner_mode", "legacy_plan_trip"),
+        "react_observation_count": len(plan.get("react_observations", [])),
         "total_budget": 0,
         "share_text": "",
     }
@@ -695,7 +726,7 @@ def generate_report(plan: dict, execution: dict = None) -> dict:
     share_result = call_tool("generate_share_text", plan_summary=report)
     report["share_text"] = share_result.get("text", "")
 
-    if llm_enabled():
+    if llm_enabled() and schedule:
         try:
             llm_report = chat_json(
                 REPORT_SYSTEM,
@@ -704,6 +735,8 @@ def generate_report(plan: dict, execution: dict = None) -> dict:
                     "schedule": schedule,
                     "weather": weather,
                     "warnings": report["warnings"],
+                    "evidence_notes": report["evidence_notes"],
+                    "planner_mode": report["planner_mode"],
                     "total_budget": report["total_budget"],
                     "reservations": report["reservations"],
                     "services": report["services"],

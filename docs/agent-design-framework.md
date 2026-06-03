@@ -52,16 +52,17 @@ LLM 不能凭空决定某家店是否有座、距离是否很近、是否能预�
 用户自由输入
   -> LLM 结构化意图解析
   -> 识别硬约束和软偏好
-  -> resolve_poi 解析用户指定门店
-  -> search_pois / search_nearby 搜索候选
-  -> check_availability 检查座位、排队、票量、营业
-  -> get_route 计算路线和通勤
-  -> LLM 多约束规划与异常恢复
-  -> 生成候选方案和解释
+  -> ReAct Loop
+     -> Thought：判断已知事实和下一步缺口
+     -> Action：LLM 动态选择 resolve_poi / search_pois / check_availability / get_distance 等工具
+     -> Observation：Mock API 返回事实，进入下一轮上下文
+  -> Observation Planner：只基于 ReAct observation 收敛成可执行路线
   -> 用户确认
   -> Mock 预订、下单、代排队
   -> LLM 生成确认后报告和分享文案
 ```
+
+当前实现中，`plan_trip` 只作为 ReAct observation 不足时的 fallback，主路径不再用固定「玩 -> 吃 -> 后续」流水线生成最终方案。
 
 ## 库外门店处理策略
 
@@ -238,7 +239,7 @@ USE_REAL_API=false
 LLM 用在三处：
 
 1. 意图解析：自然语言 -> 结构化 Intent JSON。
-2. 规划与恢复：基于工具返回做多约束决策。
+2. ReAct 决策：基于上一轮 observation 动态决定下一批工具调用。
 3. 报告生成：输出用户可读方案和分享文案。
 
 工具事实仍由 Mock API 提供。

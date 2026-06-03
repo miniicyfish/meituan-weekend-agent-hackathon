@@ -20,8 +20,8 @@ http://127.0.0.1:8000/
 
 - `demo/`：可运行 demo 项目文件
 - `demo/index.html`：Web demo 页面
-- `demo/app.py`：FastAPI 服务入口
-- `demo/agent.py`：Intent -> Plan -> Execute -> Report 主流程
+- `demo/app.py`：ReAct 主流程与 FastAPI 服务入口
+- `demo/agent.py`：意图解析、报告生成、执行工具，以及确定性 planner fallback
 - `demo/mock_apis.py`：本地 Mock API、模拟 POI/餐厅/服务数据
 - `docs/hackathon-brief.md`：根据比赛截图整理的赛题信息
 - `docs/agent-design-framework.md`：讨论后确定的新版 Agent + Mock API 设计框架
@@ -29,4 +29,4 @@ http://127.0.0.1:8000/
 
 ## 说明
 
-当前 demo 使用本地 Mock 数据，不接真实美团、大众点评、地图或天气接口。
+当前 demo 使用本地 Mock 数据，不接真实美团、大众点评、地图或天气接口。主路径是 ReAct：LLM 或本地启发式决策逐轮选择工具，最终方案只从 observation 收敛；旧 `plan_trip` 只在 observation 不足时兜底。

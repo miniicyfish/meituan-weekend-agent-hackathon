@@ -2238,6 +2238,7 @@
                   <div class="op-card"><span>预约动作</span><b>确认后模拟订座 / 取号</b></div>
                   <div class="op-card"><span>分享协同</span><b>朋友可滑动确认或换备选</b></div>
                 </div>
+                ${renderEvidence(report)}
                 ${renderWarnings(report.warnings || [])}
               </div>
             </div>
@@ -2334,6 +2335,18 @@
     function renderWarnings(warnings) {
       if (!warnings.length) return '';
       return `<div class="warn">${warnings.map(escapeHtml).join('<br>')}</div>`;
+    }
+
+    function renderEvidence(report) {
+      const notes = (report.evidence_notes || []).slice(0, 5);
+      if (!notes.length) return '';
+      const mode = report.planner_mode === 'react_observation_plan' ? 'ReAct observation 驱动' : '兜底 planner';
+      return `
+        <div class="warn">
+          <b>证据链：${escapeHtml(mode)}</b><br>
+          ${notes.map(n => `• ${escapeHtml(n)}`).join('<br>')}
+        </div>
+      `;
     }
 
     function compactSummary(report) {
