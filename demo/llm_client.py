@@ -34,7 +34,7 @@ def llm_enabled() -> bool:
     return bool(os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY"))
 
 
-def chat_json(system: str, user: str, *, temperature: float = 0.2) -> dict[str, Any]:
+def chat_json(system: str, user: str, *, temperature: float = 0.2, timeout: float | None = None) -> dict[str, Any]:
     """Call an OpenAI-compatible chat completions endpoint and parse JSON content."""
     api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
     if not api_key:
@@ -75,7 +75,8 @@ def chat_json(system: str, user: str, *, temperature: float = 0.2) -> dict[str, 
             context = ssl.create_default_context()
 
     try:
-        with urllib.request.urlopen(request, timeout=float(os.getenv("LLM_TIMEOUT", "20")), context=context) as response:
+        request_timeout = timeout if timeout is not None else float(os.getenv("LLM_TIMEOUT", "20"))
+        with urllib.request.urlopen(request, timeout=request_timeout, context=context) as response:
             raw = response.read().decode("utf-8")
     except (urllib.error.URLError, TimeoutError) as exc:
         raise LLMUnavailable(str(exc)) from exc

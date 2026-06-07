@@ -1569,6 +1569,7 @@
       answers: {},
       selectedServices: [],
       report: null,
+      plan: null,
       toolCalls: [],
       toolDetailsOpen: false,
       intent: null,
@@ -1918,6 +1919,7 @@
     async function runPlan(requestId = ++state.requestSeq) {
       setStep('running');
       state.report = null;
+      state.plan = null;
       state.toolCalls = [];
       state.selectedServices = [];
       resetPipeline('intent');
@@ -1981,7 +1983,8 @@
 
       if (event.stage === 'react_round' && event.status === 'thinking') {
         $('runTitle').textContent = `第 ${event.round} 轮：${event.goal || '规划下一步工具'}`;
-        $('runDesc').textContent = event.thought || '根据上一轮返回结果，决定下一步搜索和验证。';
+        const parallelHint = (event.planned_tools || []).length > 1 ? `同轮并行 ${event.planned_tools.length} 个工具。` : '';
+        $('runDesc').textContent = `${parallelHint}${event.thought || '根据上一轮返回结果，决定下一步搜索和验证。'}`;
         appendThought(event.round, event.goal, event.thought, event.planned_tools || []);
       }
 
@@ -1993,7 +1996,7 @@
       if (event.stage === 'tool_call') {
         const pipelineId = mapToolToPipeline(event.tool);
         if (event.status === 'calling') {
-          updatePipeline(pipelineId, 'active', `正在调用 ${event.tool}`);
+          updatePipeline(pipelineId, 'active', `${event.parallel ? '并行调用' : '正在调用'} ${event.tool}`);
           appendToolCalling(event);
         } else {
           state.toolCalls.push(event);
@@ -2011,6 +2014,10 @@
       if (event.stage === 'report' && event.status === 'processing') {
         updatePipeline('report', 'active', '把工具事实组织成推荐卡');
         $('runTitle').textContent = '正在生成最终方案。';
+      }
+
+      if (event.stage === 'plan' && event.status === 'done') {
+        state.plan = event.data || null;
       }
 
       if (event.stage === 'plan' && event.status === 'synthesizing') {
@@ -2339,12 +2346,18 @@
 
     function renderEvidence(report) {
       const notes = (report.evidence_notes || []).slice(0, 5);
-      if (!notes.length) return '';
+      const actions = (report.recovery_actions || []).slice(0, 4);
+      if (!notes.length && !actions.length) return '';
       const mode = report.planner_mode === 'react_observation_plan' ? 'ReAct observation 驱动' : '兜底 planner';
+      const actionHtml = actions.length ? `
+          <br><b>异常恢复：</b><br>
+          ${actions.map(n => `• ${escapeHtml(n)}`).join('<br>')}
+      ` : '';
       return `
         <div class="warn">
           <b>证据链：${escapeHtml(mode)}</b><br>
           ${notes.map(n => `• ${escapeHtml(n)}`).join('<br>')}
+          ${actionHtml}
         </div>
       `;
     }
@@ -2402,51 +2415,67 @@
       const btn = $('bookBtn');
       btn.disabled = true;
       btn.textContent = '执行中...';
-
-      runMockBookingFlow();
+      try {
+        await runMockBookingFlow();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '确认执行';
+      }
     }
 
-    function runMockBookingFlow() {
+    async function runMockBookingFlow() {
       setStep('running');
       resetPipeline('service');
       $('runMeta').textContent = 'Mock API 执行中，不再调用 AI';
       $('runTitle').textContent = '正在执行预约和取号。';
-      $('runDesc').textContent = '这一步只调用假的预订、代排队和履约接口，直接返回执行结果。';
+      $('runDesc').textContent = '这一步调用后端 Mock 预订、代排队和履约接口，直接返回执行结果。';
       $('toolPills').innerHTML = '';
       $('toolDetails').innerHTML = '';
 
       const report = state.report || {};
       const eatCard = (report.schedule_cards || []).find(c => c.type === 'eat');
-      const steps = [
-        { tool: 'make_reservation', text: `${eatCard?.name || '餐厅'} 取号成功` },
-        { tool: 'queue_service', text: '代排队服务已接单' },
-        { tool: 'sync_calendar', text: '行程卡片已生成' },
-      ];
+      const serviceIds = [...new Set(state.selectedServices)];
+      if (!serviceIds.length && /排队|等位|代排/.test(JSON.stringify(report.recovery_actions || []) + JSON.stringify(eatCard?.tips || []))) {
+        serviceIds.push('svc_004');
+      }
 
-      steps.forEach((item, index) => {
-        setTimeout(() => {
+      try {
+        const res = await fetch('/api/execute', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plan: state.plan, service_ids: serviceIds }),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || '执行失败');
+
+        const execution = data.execution || {};
+        const toolResults = execution.tool_calls || [];
+        toolResults.forEach((tc, index) => {
+          const result = tc.result || {};
+          const text = result.message || result.error || result.status || 'Mock 工具已返回';
           state.toolCalls.push({
             stage: 'tool_call',
-            tool: item.tool,
-            params: { mock: true },
-            result_preview: item.text,
+            tool: tc.tool,
+            params: tc.params || {},
+            result_preview: text,
           });
           renderToolCalls();
-          updatePipeline('service', index === steps.length - 1 ? 'done' : 'active', item.text);
-          if (index === steps.length - 1) updatePipeline('report', 'done', '执行结果已写入分享页');
-          $('runTitle').textContent = item.text;
-          if (index === steps.length - 1) {
-            state.report = {
-              ...report,
-              reservations: [{ status: 'Mock 已预约', poi_name: eatCard?.name || '炭萌虎烧烤', message: item.text }],
-            };
-            setTimeout(() => {
-              renderShare();
-              setStep('share');
-            }, 650);
-          }
-        }, 650 * (index + 1));
-      });
+          updatePipeline('service', index === toolResults.length - 1 ? 'done' : 'active', text);
+          $('runTitle').textContent = text;
+        });
+        updatePipeline('report', 'done', '执行结果已写入分享页');
+        state.report = {
+          ...report,
+          reservations: execution.reservations || [],
+          services: execution.services || [],
+        };
+        renderShare();
+        setStep('share');
+      } catch (error) {
+        updatePipeline('service', 'active', '执行失败，可返回方案重试');
+        $('runTitle').textContent = '执行失败';
+        $('runDesc').textContent = error.message || '后端 Mock API 没有返回执行结果。';
+      }
     }
 
     function renderShare() {

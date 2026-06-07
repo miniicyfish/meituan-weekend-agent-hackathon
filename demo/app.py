@@ -5,6 +5,7 @@ FastAPI 服务端 —— ReAct Agent 主流程与 HTTP 接口
 
 import datetime
 import json
+import os
 import re
 import time
 import uvicorn
@@ -17,6 +18,7 @@ from agent import parse_intent, plan_trip, execute_plan, generate_report
 from llm_client import LLMUnavailable, chat_json, llm_enabled
 from mock_apis import call_tool, TOOL_REGISTRY
 from prompts import REACT_SYSTEM
+from react_runtime import execute_tool_calls_parallel, public_plan
 
 app = FastAPI(title="本地出游 Agent", version="1.0")
 
@@ -83,7 +85,7 @@ def _compact_observation(result):
             k: result.get(k)
             for k in (
                 "found", "poi_id", "name", "sub_type", "category", "available", "reason",
-                "queue_wait_minutes", "distance_km", "duration_minutes", "condition", "tip", "error"
+                "type", "queue_wait_minutes", "distance_km", "duration_minutes", "condition", "tip", "error"
             )
             if k in result
         }
@@ -230,6 +232,32 @@ def _checked_availability_ids(observations: list[dict]) -> set[str]:
     return checked
 
 
+def _availability_by_id(observations: list[dict]) -> dict[str, dict]:
+    availability = {}
+    for obs in observations:
+        if obs.get("tool") != "check_availability":
+            continue
+        result = obs.get("result")
+        if not isinstance(result, dict):
+            continue
+        poi_id = result.get("poi_id") or obs.get("params", {}).get("poi_id")
+        if poi_id:
+            availability[poi_id] = result
+    return availability
+
+
+def _needs_unavailable_alternative(role: str, by_role: dict[str, list[dict]], availability: dict[str, dict]) -> bool:
+    candidates = by_role.get(role, [])
+    if not candidates:
+        return False
+    checked = [
+        availability[p["poi_id"]]
+        for p in candidates
+        if p.get("poi_id") in availability
+    ]
+    return bool(checked) and all(not item.get("available") for item in checked)
+
+
 def _search_params_for_role(role: str, intent: dict) -> dict:
     raw = str(intent.get("raw_input", "")).lower()
     params = {
@@ -259,6 +287,16 @@ def _search_params_for_role(role: str, intent: dict) -> dict:
             if "烧烤" in name or "烤肉" in name:
                 params.setdefault("keyword", "烧烤")
     return {k: v for k, v in params.items() if v not in ("", None)}
+
+
+def _alternative_search_params_for_role(role: str, intent: dict) -> dict:
+    params = _search_params_for_role(role, intent)
+    # When a required named POI is unavailable, broaden the search to find a
+    # feasible substitute instead of repeating the exact unavailable category.
+    params.pop("keyword", None)
+    if role == "play":
+        params.pop("tags", None)
+    return params
 
 
 def _normalize_tool_call(tool: str, params: dict, intent: dict, observations: list[dict], target_date: str) -> dict | None:
@@ -353,11 +391,15 @@ def _fallback_react_decision(round_no: int, intent: dict, observations: list[dic
 
     by_role = _observed_by_role(observations, intent)
     checked_ids = _checked_availability_ids(observations)
+    availability = _availability_by_id(observations)
 
     if round_no == 2:
         calls = []
+        roles_with_candidates = set()
         for role in ("play", "eat", "extra"):
             candidates = by_role.get(role, [])
+            if candidates:
+                roles_with_candidates.add(role)
             unchecked = [p for p in candidates if p.get("poi_id") not in checked_ids]
             if unchecked:
                 calls.append({
@@ -372,6 +414,9 @@ def _fallback_react_decision(round_no: int, intent: dict, observations: list[dic
         eat_anchor = by_role.get("eat", [{}])[0].get("poi_id") if by_role.get("eat") else None
         if eat_anchor and len(calls) < 4 and not by_role.get("extra"):
             calls.append({"tool": "search_nearby", "params": {"anchor_poi_id": eat_anchor, "category": "甜品", "radius_km": 2.0}})
+        for role in ("play", "eat"):
+            if role in roles_with_candidates and len(calls) < 4:
+                calls.append({"tool": "search_pois", "params": _search_params_for_role(role, intent)})
         return {
             "round_goal": "补齐可用性和缺失候选",
             "visible_thought": "已有候选后先核验是否可用；还缺的环节继续搜索，而不是按固定顺序硬排。",
@@ -383,6 +428,12 @@ def _fallback_react_decision(round_no: int, intent: dict, observations: list[dic
     rest = (by_role.get("eat") or [None])[0]
     extra = (by_role.get("extra") or [None])[0]
     calls = []
+    for role in ("play", "eat", "extra"):
+        if _needs_unavailable_alternative(role, by_role, availability):
+            calls.append({
+                "tool": "search_pois",
+                "params": _alternative_search_params_for_role(role, intent),
+            })
     if play and rest:
         calls.append({"tool": "get_distance", "params": {"origin_poi_id": play["poi_id"], "dest_poi_id": rest["poi_id"], "mode": "walking"}})
     if rest and extra:
@@ -414,6 +465,7 @@ def _react_decision(round_no: int, intent: dict, clarifications: dict, observati
                 "observations": observations[-10:],
             }, ensure_ascii=False),
             temperature=0.15,
+            timeout=float(os.getenv("LLM_REACT_TIMEOUT", "4")),
         )
         calls = []
         for call in decision.get("tool_calls", [])[:4]:
@@ -635,6 +687,7 @@ def _plan_from_react_observations(intent: dict, raw_observations: list[dict], ta
     schedule = []
     warnings = []
     evidence_notes = []
+    recovery_actions = []
     num_people = intent.get("num_people", 2)
 
     weather = evidence["weather"]
@@ -644,8 +697,20 @@ def _plan_from_react_observations(intent: dict, raw_observations: list[dict], ta
         msg = f"{unknown.get('query')}：{unknown.get('reason')}，已转为替代搜索"
         evidence_notes.append(msg)
         warnings.append(f"ℹ️ {msg}")
+        recovery_actions.append(f"库外门店「{unknown.get('query')}」不编造事实，改用同偏好 Mock 候选继续规划")
     for error in evidence["errors"]:
         warnings.append(f"⚠️ {error.get('tool')} 工具返回异常：{error.get('error')}")
+        recovery_actions.append(f"{error.get('tool')} 异常时保留已收集 observation，并用兜底候选继续收敛")
+    for poi_id, avail in evidence["availability"].items():
+        if avail.get("available") is not False:
+            continue
+        poi = evidence["pois"].get(poi_id, {})
+        poi_name = poi.get("name") or poi_id
+        warning = f"⚠️ {poi_name}：{avail.get('reason', '当前不可用')}"
+        if warning not in warnings:
+            warnings.append(warning)
+            evidence_notes.append(warning)
+        recovery_actions.append(f"{poi_name} 不可用，继续使用同类可执行候选完成路线")
 
     for idx, (role, poi) in enumerate(ordered, start=1):
         duration = _duration_for(role, poi, intent)
@@ -662,10 +727,13 @@ def _plan_from_react_observations(intent: dict, raw_observations: list[dict], ta
             if avail.get("queue_wait_minutes") is not None:
                 detail["queue_wait_minutes"] = avail["queue_wait_minutes"]
                 evidence_notes.append(f"{poi['name']}：排队约{avail['queue_wait_minutes']}分钟")
+                if int(avail["queue_wait_minutes"]) >= 25:
+                    recovery_actions.append(f"{poi['name']} 排队偏久，提示提前到达或使用代排队服务")
             if not avail.get("available"):
                 warning = f"⚠️ {poi['name']}：{avail.get('reason', '当前不可用')}"
                 warnings.append(warning)
                 evidence_notes.append(warning)
+                recovery_actions.append(f"{poi['name']} 当前不可用，保留 warning 并从同类候选中选择可执行替代")
 
         schedule.append({
             "step": idx,
@@ -683,6 +751,7 @@ def _plan_from_react_observations(intent: dict, raw_observations: list[dict], ta
     total_window = current_time - start_time_value
     if total_window > intent.get("time_window_hours", 3) + 0.25:
         warnings.append(f"⏰ ReAct 方案预计约{total_window:.1f}小时，略超出用户窗口，建议现场压缩第一站停留")
+        recovery_actions.append("总时长略超窗口，建议压缩第一站停留或在分享确认页替换备选点")
 
     alternatives = {
         "attractions": [p for p in by_role["play"] if selected_play and p["poi_id"] != selected_play["poi_id"]][:2],
@@ -702,6 +771,7 @@ def _plan_from_react_observations(intent: dict, raw_observations: list[dict], ta
         "distances": {f"{a}->{b}": v for (a, b), v in evidence["distances"].items()},
         "react_observations": [_compact_observation(obs.get("result")) for obs in raw_observations],
         "evidence_notes": evidence_notes,
+        "recovery_actions": recovery_actions,
         "planner_mode": "react_observation_plan",
     }
 
@@ -715,12 +785,9 @@ def _run_react_agent(user_input: str, auto_book: bool = False, service_ids: list
 
     for round_no in range(1, 4):
         decision = _react_decision(round_no, intent, clarifications, observations, target_date)
-        for tc in decision.get("tool_calls", []):
-            tool = tc["tool"]
-            params = tc.get("params", {})
-            result = call_tool(tool, **params)
-            observations.append({"round": round_no, "tool": tool, "params": params, "result": _compact_observation(result)})
-            raw_observations.append({"round": round_no, "tool": tool, "params": params, "result": result})
+        round_observations, round_raw_observations = execute_tool_calls_parallel(round_no, decision.get("tool_calls", []), _compact_observation)
+        observations.extend(round_observations)
+        raw_observations.extend(round_raw_observations)
         if decision.get("ready_to_plan") and round_no >= 2:
             break
 
@@ -732,6 +799,10 @@ def _run_react_agent(user_input: str, auto_book: bool = False, service_ids: list
         plan["warnings"] = [
             "⚠️ ReAct observation 不足以生成完整路线，已回退到确定性 planner 保证演示成功",
             *plan.get("warnings", []),
+        ]
+        plan["recovery_actions"] = [
+            "ReAct observation 不足时切换到确定性 planner，保证端到端 Pass@1",
+            *plan.get("recovery_actions", []),
         ]
 
     execution = None
@@ -822,32 +893,23 @@ async def api_plan(request: Request):
     return JSONResponse({
         "success": True,
         "intent": result["intent"],
-        "plan": {
-            "planner_mode": result["plan"].get("planner_mode"),
-            "react_observation_count": len(result["plan"].get("react_observations", [])),
-            "weather": result["plan"].get("weather"),
-            "schedule": [
-                {
-                    "step": s["step"],
-                    "type": s["type"],
-                    "name": s["name"],
-                    "start_time": s["start_time"],
-                    "end_time": s["end_time"],
-                    "duration_hours": s.get("duration_hours"),
-                    "travel_to_next_minutes": s.get("travel_to_next_minutes", 0),
-                }
-                for s in result["plan"]["schedule"]
-            ],
-            "warnings": result["plan"].get("warnings", []),
-            "tool_calls": [
-                {"tool": tc["tool"], "params": {k: v for k, v in tc["params"].items() if k != "result"}}
-                for tc in result["plan"].get("tool_calls", [])
-            ],
-        },
+        "plan": public_plan(result["plan"]),
         "report": result["report"],
         "execution": result.get("execution"),
         "tool_call_count": result["tool_call_count"],
     })
+
+
+@app.post("/api/execute")
+async def api_execute(request: Request):
+    """Execute an already generated public plan through backend Mock tools."""
+    body = await request.json()
+    plan = body.get("plan") or {}
+    service_ids = body.get("service_ids", [])
+    if not plan.get("schedule"):
+        return JSONResponse({"error": "缺少可执行方案"}, status_code=400)
+    execution = execute_plan(plan, confirm=True, service_ids=service_ids)
+    return JSONResponse({"success": True, "execution": execution})
 
 
 @app.post("/api/clarify")
@@ -900,20 +962,25 @@ async def api_plan_stream(request: Request):
                 {"tool": tc.get("tool"), "params": tc.get("params", {})}
                 for tc in decision.get("tool_calls", [])
             ]
-            yield f"data: {json.dumps({'stage': 'react_round', 'status': 'thinking', 'round': round_no, 'goal': decision.get('round_goal', ''), 'thought': decision.get('visible_thought', ''), 'planned_tools': planned_tools}, ensure_ascii=False)}\n\n"
-            for tc in decision.get("tool_calls", []):
+            parallel_group = f"round-{round_no}"
+            yield f"data: {json.dumps({'stage': 'react_round', 'status': 'thinking', 'round': round_no, 'goal': decision.get('round_goal', ''), 'thought': decision.get('visible_thought', ''), 'planned_tools': planned_tools, 'parallel_group': parallel_group}, ensure_ascii=False)}\n\n"
+            tool_calls = decision.get("tool_calls", [])
+            for tc in tool_calls:
                 tool = tc["tool"]
                 params = tc.get("params", {})
-                yield f"data: {json.dumps({'stage': 'tool_call', 'status': 'calling', 'round': round_no, 'tool': tool, 'params': {k: str(v)[:100] for k, v in params.items()}}, ensure_ascii=False)}\n\n"
-                result = call_tool(tool, **params)
-                obs = {"round": round_no, "tool": tool, "params": params, "result": _compact_observation(result)}
-                raw_obs = {"round": round_no, "tool": tool, "params": params, "result": result}
+                yield f"data: {json.dumps({'stage': 'tool_call', 'status': 'calling', 'round': round_no, 'parallel_group': parallel_group, 'parallel': len(tool_calls) > 1, 'tool': tool, 'params': {k: str(v)[:100] for k, v in params.items()}}, ensure_ascii=False)}\n\n"
+            round_observations, round_raw_observations = execute_tool_calls_parallel(round_no, tool_calls, _compact_observation)
+            for obs, raw_obs in zip(round_observations, round_raw_observations):
                 observations.append(obs)
                 raw_observations.append(raw_obs)
+                tool = obs["tool"]
+                params = obs.get("params", {})
                 tool_msg = {
                     "stage": "tool_call",
                     "status": "done",
                     "round": round_no,
+                    "parallel_group": parallel_group,
+                    "parallel": len(tool_calls) > 1,
                     "tool": tool,
                     "params": {k: str(v)[:100] for k, v in params.items()},
                     "result_data": obs["result"],
@@ -937,7 +1004,7 @@ async def api_plan_stream(request: Request):
                 *plan.get("warnings", []),
             ]
 
-        yield f"data: {json.dumps({'stage': 'plan', 'status': 'done', 'warnings': plan.get('warnings', [])}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'stage': 'plan', 'status': 'done', 'data': public_plan(plan), 'warnings': plan.get('warnings', [])}, ensure_ascii=False)}\n\n"
 
         # Stage 4: 执行预订
         execution = None
