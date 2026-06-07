@@ -1,850 +1,1043 @@
 """
-Agent shared modules —— 对齐赛题06：周末闲时活动规划
-
-主 ReAct 编排在 app.py：Intent -> ReAct Loop -> Observation Planner -> Execute -> Report。
-本文件保留意图解析、执行、报告生成，以及 plan_trip 确定性 planner 兜底。
+FastAPI 服务端 —— ReAct Agent 主流程与 HTTP 接口
+一键启动: python app.py
 """
 
-import re
-import json
 import datetime
-from mock_apis import call_tool, TOOL_REGISTRY
+import json
+import re
+import time
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+
+from agent import parse_intent, plan_trip, execute_plan, generate_report
 from llm_client import LLMUnavailable, chat_json, llm_enabled
-from prompts import INTENT_SYSTEM, REPORT_SYSTEM
+from mock_apis import call_tool, TOOL_REGISTRY
+from prompts import REACT_SYSTEM
 
-# ============================================================
-# Stage 1: Intent 意图解析
-# ============================================================
-
-def parse_intent_rules(user_input: str) -> dict:
-    """
-    解析自然语言输入，提取结构化意图
-    支持：家庭场景（孩子年龄/减肥约束）、朋友场景（人数/性别比）
-    """
-    intent = {
-        "raw_input": user_input,
-        "scenario": "general",       # family / friends / general
-        "city": "上海",
-        "time_window_hours": 5,
-        "start_time": "14:00",       # 默认下午2点出发
-        "budget_per_person": None,
-        "num_people": 2,
-        "constraints": [],
-        "tags": [],
-        # 人群画像
-        "has_kids": False,
-        "kid_age": None,
-        "has_diet_person": False,
-        "gender_mix": None,          # "2M2F" 等
-        "suitable_for": "",
-        # 需求链路
-        "need_play": True,
-        "need_eat": True,
-        "need_extra": True,          # 额外活动
-        "need_nearby": False,        # 别离家太远
-        "extra_services": [],        # 蛋糕/鲜花
-    }
-
-    raw = user_input
-
-    # === 场景识别 ===
-    family_kw = ["孩子", "小孩", "宝宝", "娃", "带娃", "亲子", "儿童", "小朋友", "老婆", "媳妇", "太太", "一家"]
-    friends_kw = ["朋友", "同事", "聚会", "哥们", "闺蜜", "兄弟", "伙伴", "男生", "女生"]
-
-    if any(kw in raw for kw in family_kw):
-        intent["scenario"] = "family"
-        intent["suitable_for"] = "family"
-        intent["has_kids"] = True
-    elif any(kw in raw for kw in friends_kw):
-        intent["scenario"] = "friends"
-        intent["suitable_for"] = "friends"
-
-    # === 孩子年龄 ===
-    age_m = re.search(r"(?:孩子|小孩|宝宝|娃|小朋友|儿子|女儿)(\d+)岁", raw)
-    if age_m:
-        intent["kid_age"] = int(age_m.group(1))
-    elif intent["has_kids"]:
-        intent["kid_age"] = 5  # 默认
-
-    # === 减肥/饮食约束 ===
-    if any(kw in raw for kw in ["减肥", "减脂", "低卡", "健康饮食", "轻食", "瘦", "控制体重"]):
-        intent["has_diet_person"] = True
-        intent["constraints"].append("diet_friendly")
-
-    # === 性别比 ===
-    gender_m = re.search(r"(\d+)\s*个?\s*男[生的人].*?(\d+)\s*个?\s*女[生的人]", raw)
-    if not gender_m:
-        gender_m = re.search(r"(\d+)\s*个?\s*女[生的人].*?(\d+)\s*个?\s*男[生的人]", raw)
-        if gender_m:
-            intent["gender_mix"] = f"{gender_m.group(2)}M{gender_m.group(1)}F"
-    if gender_m and not intent.get("gender_mix"):
-        intent["gender_mix"] = f"{gender_m.group(1)}M{gender_m.group(2)}F"
-
-    # === 人数（性别比优先，其次显式人数，再次默认） ===
-    if intent.get("gender_mix"):
-        nums = re.findall(r"(\d+)", intent["gender_mix"])
-        intent["num_people"] = sum(int(n) for n in nums)
-    else:
-        # "总共X人" / "X个人" 优先
-        total_m = re.search(r"(?:总共|一共|共)\s*(?:有)?\s*(\d+)\s*[个人口]", raw)
-        people_m = re.search(r"(\d+)\s*个\s*(?:人|朋友|同事|好友)", raw)
-        if total_m:
-            intent["num_people"] = int(total_m.group(1))
-        elif people_m:
-            n = int(people_m.group(1))
-            # "和3个朋友"实际是4人（含自己）
-            if any(kw in raw for kw in ["和", "跟", "同"]):
-                intent["num_people"] = n + 1
-            else:
-                intent["num_people"] = n
-        elif intent["scenario"] == "family":
-            intent["num_people"] = 3
-
-    # === 时间窗口 ===
-    time_m = re.search(r"(\d+)[\s~\-到至]*(\d+)?\s*[个小]?小时", raw)
-    if time_m:
-        t1 = int(time_m.group(1))
-        t2 = int(time_m.group(2)) if time_m.group(2) else t1
-        intent["time_window_hours"] = (t1 + t2) / 2
-
-    # === 出发时间 ===
-    start_m = re.search(r"(?:下午|上午)?\s*(\d{1,2})\s*[点时:：]", raw)
-    if start_m:
-        h = int(start_m.group(1))
-        if "下午" in raw and h < 12:
-            h += 12
-        intent["start_time"] = f"{h:02d}:00"
-
-    # === 预算 ===
-    budget_m = re.search(r"预算[约大概]?\s*(\d+)", raw)
-    if budget_m:
-        intent["budget_per_person"] = int(budget_m.group(1))
-
-    # === 城市 ===
-    city_m = re.search(r"(上海|北京|广州|深圳|杭州|成都|南京|武汉|重庆|西安)", raw)
-    if city_m:
-        intent["city"] = city_m.group(1)
-
-    # === 特殊约束 ===
-    if any(kw in raw for kw in ["室内", "下雨", "雨天"]):
-        intent["constraints"].append("prefer_indoor")
-        intent["tags"].append("室内")
-    if any(kw in raw for kw in ["免费", "不花钱"]):
-        intent["constraints"].append("free_only")
-    if any(kw in raw for kw in ["别离.*远", "别太远", "近一点", "不要太远", "离家近"]):
-        intent["need_nearby"] = True
-    if "离" in raw and "远" in raw:
-        intent["need_nearby"] = True
-    if any(kw in raw for kw in ["蛋糕", "生日"]):
-        intent["extra_services"].append("svc_001")
-    if any(kw in raw for kw in ["鲜花", "花束", "花"]):
-        intent["extra_services"].append("svc_002")
-
-    # 常见中文模糊时长兜底
-    if "两三小时" in raw or "两三个小时" in raw:
-        intent["time_window_hours"] = 2.5
-
-    return intent
+app = FastAPI(title="本地出游 Agent", version="1.0")
 
 
-def _parse_time_window(value) -> float | None:
-    if isinstance(value, (int, float)):
-        return float(value)
-    if not value:
-        return None
-    m = re.search(r"(\d+(?:\.\d+)?)", str(value))
-    return float(m.group(1)) if m else None
+REACT_ALLOWED_TOOLS = {
+    "get_weather",
+    "resolve_poi",
+    "search_pois",
+    "search_nearby",
+    "check_availability",
+    "get_distance",
+    "list_extra_services",
+}
+
+SUB_TYPE_ALIASES = {
+    "activity": "play",
+    "attraction": "play",
+    "walk": "play",
+    "citywalk": "play",
+    "restaurant": "eat",
+    "dining": "eat",
+    "food": "eat",
+    "cafe": "extra",
+    "coffee": "extra",
+    "dessert": "extra",
+    "甜品": "extra",
+    "咖啡": "extra",
+}
+
+CATEGORY_ALIASES = {
+    "dessert": "甜品",
+    "cafe": "咖啡",
+    "coffee": "咖啡",
+    "restaurant": "eat",
+    "dining": "eat",
+    "activity": "play",
+    "citywalk": "citywalk",
+}
 
 
-def _normalize_llm_question(q: dict) -> dict | None:
-    options = q.get("options") or []
-    normalized = []
-    for opt in options[:4]:
-        if isinstance(opt, str):
-            normalized.append({"label": opt, "description": ""})
-        elif isinstance(opt, dict) and opt.get("label"):
-            normalized.append({
-                "label": str(opt.get("label", ""))[:24],
-                "description": str(opt.get("description", ""))[:60],
-            })
-    if not q.get("id") or not q.get("question") or not normalized:
-        return None
-    return {
-        "id": str(q["id"])[:40],
-        "question": str(q["question"])[:80],
-        "options": normalized,
-    }
-
-
-def _as_list(value) -> list:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    if isinstance(value, str):
-        return [value]
-    return [str(value)]
-
-
-def _append_named_poi_once(named_pois: list, name: str, role: str, required: bool) -> None:
-    name = (name or "").strip(" ，,。；;")
-    if not name:
-        return
-    for existing in named_pois:
-        if not isinstance(existing, dict):
-            continue
-        existing_name = str(existing.get("name", ""))
-        if name in existing_name or existing_name in name:
-            if role and existing.get("role") in ("", "unknown", None):
-                existing["role"] = role
-            if len(name) > len(existing_name):
-                existing["name"] = name
-            existing["required"] = bool(existing.get("required") or required)
-            return
-    named_pois.append({"name": name, "role": role, "required": required})
-
-
-def parse_intent(user_input: str, clarifications: dict | None = None) -> dict:
-    """LLM-first intent parser with deterministic fallback.
-
-    The fallback keeps the demo runnable without an API key. When an LLM key is
-    configured, the model enriches the old fields with named POIs, route needs,
-    and clarification questions.
-    """
-    intent = parse_intent_rules(user_input)
-    clarifications = clarifications or {}
-
-    # Clarification answers mean the intent stage has already happened in
-    # /api/clarify. Skip a second LLM call here so the demo does not wait twice.
-    if llm_enabled() and not clarifications:
-        try:
-            llm_result = chat_json(
-                INTENT_SYSTEM,
-                json.dumps({
-                    "query": user_input,
-                    "clarifications": clarifications,
-                    "current_date": datetime.date.today().isoformat(),
-                    "mock_boundary": "只能基于 Mock API 做事实判断；未知门店需要标记为未收录或待解析。",
-                }, ensure_ascii=False),
-            )
-            if isinstance(llm_result, dict):
-                city = llm_result.get("city")
-                if city in ("上海", "北京", "广州", "深圳", "杭州", "成都", "南京", "武汉", "重庆", "西安"):
-                    intent["city"] = city
-                intent["scenario"] = llm_result.get("scenario") or intent["scenario"]
-                intent["suitable_for"] = intent["scenario"] if intent["scenario"] in ("friends", "family", "couple") else intent.get("suitable_for", "")
-                intent["num_people"] = int(llm_result.get("num_people") or intent["num_people"] or 2)
-                tw = _parse_time_window(llm_result.get("time_window_hours"))
-                if tw:
-                    intent["time_window_hours"] = tw
-                intent["start_time"] = llm_result.get("start_time") or intent["start_time"]
-                intent["hard_constraints"] = _as_list(llm_result.get("hard_constraints"))
-                intent["soft_preferences"] = _as_list(llm_result.get("soft_preferences"))
-                intent["named_pois"] = llm_result.get("named_pois", [])
-                intent["route_needed"] = bool(llm_result.get("route_needed", True))
-                intent["clarification_questions"] = [
-                    q for q in (_normalize_llm_question(x) for x in llm_result.get("clarification_questions", [])) if q
-                ][:4]
-                intent["needs_clarification"] = bool(llm_result.get("needs_clarification") and intent["clarification_questions"])
-                if llm_result.get("tags"):
-                    intent["tags"] = list(dict.fromkeys(intent.get("tags", []) + _as_list(llm_result.get("tags"))))
-        except (LLMUnavailable, KeyError, TypeError, ValueError, json.JSONDecodeError):
-            intent["llm_fallback"] = True
-
-    if clarifications:
-        intent["clarifications"] = clarifications
-        for value in clarifications.values():
-            text = str(value)
-            if "少排队" in text and "avoid_queue" not in intent["constraints"]:
-                intent["constraints"].append("avoid_queue")
-            if "必须保留" in text:
-                intent["constraints"].append("must_keep_named_poi")
-
-    # Deterministic named-entity fallback for golden demo cases.
-    named_pois = list(intent.get("named_pois", []))
-    raw = user_input.lower()
-    if "炭萌虎" in user_input:
-        _append_named_poi_once(named_pois, "炭萌虎烧烤", "restaurant", True)
-    if "eau" in raw:
-        _append_named_poi_once(named_pois, "eau cafe 风格甜品店", "dessert", False)
-    if "武康路" in user_input or "安福路" in user_input or "citywalk" in raw:
-        _append_named_poi_once(named_pois, "武康路-安福路街区漫步", "activity", False)
-    if "迪士尼" in user_input:
-        _append_named_poi_once(named_pois, "上海迪士尼乐园", "activity", True)
-    if "海底捞" in user_input:
-        _append_named_poi_once(named_pois, "海底捞火锅", "restaurant", True)
-
-    for pattern, role in (
-        (r"(?:想吃|要吃|吃)\s*([^，,。；;]{2,18}?(?:烧烤|烤肉|火锅|餐厅|小馆|饭店))", "restaurant"),
-        (r"(?:想去|要去|去|想喝|喝)\s*([^，,。；;]{2,18}?(?:咖啡店|咖啡|甜品店|甜品|cafe))", "dessert"),
-        (r"(?:想去|要去|去)\s*([^，,。；;]{2,18}?(?:乐园|公园|博物馆|美术馆|古镇|街区))", "activity"),
-    ):
-        for match in re.finditer(pattern, user_input, flags=re.IGNORECASE):
-            _append_named_poi_once(named_pois, match.group(1), role, required=(role in ("restaurant", "activity")))
-    intent["named_pois"] = named_pois
-    if "两三小时" in user_input or "两三个小时" in user_input:
-        intent["time_window_hours"] = 2.5
-
-    intent.setdefault("named_pois", [])
-    intent.setdefault("hard_constraints", [])
-    intent.setdefault("soft_preferences", [])
-    intent.setdefault("clarification_questions", [])
-    intent.setdefault("needs_clarification", False)
-    return intent
-
-
-# ============================================================
-# Fallback Planner: 确定性方案规划（三段式：玩→吃→额外活动）
-# ============================================================
-
-def plan_trip(intent: dict) -> dict:
-    city = intent["city"]
-    tool_calls = []
-    plan = {"intent": intent, "tool_calls": [], "schedule": [], "alternatives": {}, "warnings": [], "extra_services_available": []}
-
+def _target_saturday() -> str:
     today = datetime.date.today()
-    # 赛题是周六
     days_until_sat = (5 - today.weekday()) % 7
     if days_until_sat == 0 and today.weekday() != 5:
         days_until_sat = 7
-    target_sat = today + datetime.timedelta(days=max(0, days_until_sat))
-    target_date = target_sat.strftime("%Y-%m-%d")
-    plan["target_date"] = target_date
+    return (today + datetime.timedelta(days=max(0, days_until_sat))).strftime("%Y-%m-%d")
 
-    num_people = intent["num_people"]
-    start_hour, start_min = map(int, intent["start_time"].split(":"))
-    current_time = start_hour + start_min / 60
 
-    # --- Step 1: 天气 ---
-    weather = call_tool("get_weather", city=city, date=target_date)
-    plan["weather"] = weather
-    tool_calls.append({"tool": "get_weather", "params": {"city": city, "date": target_date}, "result": weather})
+def _compact_observation(result):
+    if isinstance(result, list):
+        return [
+            {
+                k: item.get(k)
+                for k in (
+                    "poi_id", "name", "sub_type", "category", "rating", "avg_price", "price",
+                    "queue_wait_minutes", "avg_visit_hours", "avg_dining_hours"
+                )
+                if isinstance(item, dict) and k in item
+            }
+            for item in result[:4]
+        ]
+    if isinstance(result, dict):
+        compact = {
+            k: result.get(k)
+            for k in (
+                "found", "poi_id", "name", "sub_type", "category", "available", "reason",
+                "type", "queue_wait_minutes", "distance_km", "duration_minutes", "condition", "tip", "error"
+            )
+            if k in result
+        }
+        poi = result.get("poi")
+        if isinstance(poi, dict):
+            for k in (
+                "poi_id", "name", "sub_type", "category", "rating", "avg_price", "price",
+                "queue_wait_minutes", "avg_visit_hours", "avg_dining_hours"
+            ):
+                if k in poi:
+                    compact.setdefault(k, poi.get(k))
+        return compact
+    return result
 
-    if weather.get("condition") == "阵雨":
-        if "prefer_indoor" not in intent["constraints"]:
-            intent["constraints"].append("prefer_indoor")
-            intent["tags"].append("室内")
-        plan["warnings"].append(f"🌧 {city}当天有阵雨，已优先推荐室内活动")
 
-    # --- Step 1.5: 解析用户明确提到的门店/地点 ---
-    named_play = None
-    named_rest = None
-    named_extra = None
-    for named in intent.get("named_pois", [])[:5]:
-        name = named.get("name") if isinstance(named, dict) else str(named)
-        role = named.get("role", "") if isinstance(named, dict) else ""
-        if not name:
-            continue
-        resolved = call_tool("resolve_poi", name=name, city=city)
-        tool_calls.append({"tool": "resolve_poi", "params": {"name": name, "city": city}, "result": resolved})
-        if not resolved.get("found"):
-            plan["warnings"].append(f"ℹ️ {name} 未收录在当前 Mock 门店库，已按偏好寻找可执行替代")
-            continue
-        poi = resolved.get("poi", {})
-        if role == "activity":
-            named_play = poi
-        elif role == "dessert":
-            named_extra = poi
-        elif poi.get("sub_type") == "eat":
-            named_rest = poi
-        elif poi.get("sub_type") == "play":
-            named_play = poi
-        elif poi.get("sub_type") == "extra":
-            # 用户提到的甜品/咖啡优先放到额外活动位；citywalk 也可承接为活动位。
-            named_extra = poi
+def _normalize_sub_type(value: str) -> str:
+    raw = (value or "").strip()
+    return SUB_TYPE_ALIASES.get(raw.lower(), raw)
 
-    # --- Step 2: 搜索景点（玩） ---
-    search_params = {"city": city, "sub_type": "play", "suitable_for": intent["suitable_for"]}
-    if intent["has_kids"]:
-        search_params["kid_friendly"] = True
 
-    attr_results = call_tool("search_pois", **search_params)
-    tool_calls.append({"tool": "search_pois", "params": search_params, "result": f"找到{len(attr_results)}个景点"})
+def _normalize_tags(value) -> list[str] | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, list):
+        return [str(v) for v in value if str(v).strip()]
+    return [v for v in re.split(r"[,，/、\s]+", str(value)) if v]
 
-    # 先检查用户是否明确提到某景点
-    explicit_attr = None
-    for a in attr_results:
-        name_parts = [a["name"], a["name"].replace("上海", "")]
-        for part in name_parts:
-            for seg in [part, part.replace("乐园", ""), part.replace("博物馆", ""), part.replace("公园", "")]:
-                if len(seg) >= 2 and seg in intent["raw_input"]:
-                    explicit_attr = a
-                    break
 
-    if explicit_attr:
-        avail = call_tool("check_availability", poi_id=explicit_attr["poi_id"], date=target_date, num_people=num_people)
-        tool_calls.append({"tool": "check_availability", "params": {"poi_id": explicit_attr["poi_id"]}, "result": avail})
-        if not avail.get("available"):
-            plan["warnings"].append(f"⚠️ {explicit_attr['name']}：{avail.get('reason', '不可用')}，{avail.get('suggestion', '已为你推荐替代方案')}")
+def _coerce_int(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
-    # 时间窗口过滤（玩的时间最多占总时间65%，留时间吃饭和额外活动）
-    max_play_hours = intent["time_window_hours"] * 0.65
-    valid_attrs = []
-    for a in attr_results:
-        if a.get("avg_visit_hours", 0) > max_play_hours:
-            if a == explicit_attr:
-                plan["warnings"].append(f"⚠️ {a['name']}建议游玩{a['avg_visit_hours']}小时，超出时间窗口，已推荐替代")
-            continue
-        if "prefer_indoor" in intent["constraints"] and "室内" not in a.get("tags", []):
-            continue
-        valid_attrs.append(a)
 
-    valid_attrs.sort(key=lambda x: x.get("rating", 0), reverse=True)
+def _coerce_float(value, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
-    # 检查距离和可用性，选定景点
-    selected_attr = None
-    attr_alts = []
 
-    if named_play:
-        selected_attr = named_play
-
-    for attr in valid_attrs[:5]:
-        # 离家远近检查
-        if intent["need_nearby"]:
-            dist_home = call_tool("get_distance_from_home", poi_id=attr["poi_id"], mode="driving")
-            tool_calls.append({"tool": "get_distance_from_home", "params": {"poi_id": attr["poi_id"]}, "result": dist_home})
-            if not dist_home.get("is_nearby", True):
-                plan["warnings"].append(f"📍 {attr['name']}距家较远（{dist_home.get('distance_km')}km），已跳过")
+def _extract_observed_pois(observations: list[dict]) -> list[dict]:
+    pois = {}
+    for obs in observations:
+        result = obs.get("result")
+        items = result if isinstance(result, list) else [result]
+        for item in items:
+            if not isinstance(item, dict):
                 continue
+            poi = item.get("poi") if isinstance(item.get("poi"), dict) else item
+            poi_id = poi.get("poi_id")
+            if not poi_id:
+                continue
+            merged = dict(pois.get(poi_id, {}))
+            merged.update(poi)
+            pois[poi_id] = merged
+    return list(pois.values())
 
-        avail = call_tool("check_availability", poi_id=attr["poi_id"], date=target_date, num_people=num_people)
-        tool_calls.append({"tool": "check_availability", "params": {"poi_id": attr["poi_id"]}, "result": avail})
 
-        if avail.get("available"):
-            if not selected_attr:
-                selected_attr = attr
-                selected_attr["_avail"] = avail
-            else:
-                attr_alts.append(attr)
-        elif attr == explicit_attr:
-            plan["warnings"].append(f"⚠️ {attr['name']}：{avail.get('reason')}")
+def _extract_poi_ids(observations: list[dict]) -> dict[str, str]:
+    ids = {}
+    for poi in _extract_observed_pois(observations):
+        name = poi.get("name")
+        poi_id = poi.get("poi_id")
+        if name and poi_id:
+            ids[name] = poi_id
+    return ids
 
-    # --- Step 3: 搜索餐厅（吃） ---
-    rest_params = {"city": city, "sub_type": "eat", "suitable_for": intent["suitable_for"]}
-    if intent["has_kids"]:
-        rest_params["kid_friendly"] = True
-    if intent["has_diet_person"]:
-        rest_params["diet_friendly"] = True
 
-    rest_results = call_tool("search_pois", **rest_params)
-    tool_calls.append({"tool": "search_pois", "params": rest_params, "result": f"找到{len(rest_results)}家餐厅"})
+def _poi_id_from_value(value, observations: list[dict]) -> str | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    if re.match(r"^(attr|rest|extra|play)_\d+$", text):
+        return text
+    for poi in _extract_observed_pois(observations):
+        name = str(poi.get("name", "")).lower()
+        if text.lower() in name or name in text.lower():
+            return poi.get("poi_id")
+    return None
 
-    valid_rests = rest_results[:]
-    if intent.get("budget_per_person"):
-        valid_rests = [r for r in valid_rests if r.get("avg_price", 0) <= intent["budget_per_person"]]
-    valid_rests.sort(key=lambda x: x.get("rating", 0), reverse=True)
 
-    selected_rest = None
-    rest_alts = []
-
-    if named_rest and named_rest in valid_rests:
-        avail = call_tool("check_availability", poi_id=named_rest["poi_id"], date=target_date, num_people=num_people)
-        tool_calls.append({"tool": "check_availability", "params": {"poi_id": named_rest["poi_id"], "source": "named_poi"}, "result": avail})
-        if avail.get("available"):
-            selected_rest = named_rest
-            selected_rest["_avail"] = avail
-        else:
-            plan["warnings"].append(f"⚠️ {named_rest['name']}：{avail.get('reason')}，将继续寻找附近同类备选")
-
-    for rest in valid_rests[:5]:
-        if selected_rest and rest["poi_id"] == selected_rest["poi_id"]:
+def _intent_role_for_name(name: str, intent: dict) -> str:
+    lower_name = (name or "").lower()
+    for named in intent.get("named_pois", []):
+        if not isinstance(named, dict):
             continue
-        avail = call_tool("check_availability", poi_id=rest["poi_id"], date=target_date, num_people=num_people)
-        tool_calls.append({"tool": "check_availability", "params": {"poi_id": rest["poi_id"]}, "result": avail})
+        needle = str(named.get("name", "")).lower()
+        if needle and (needle in lower_name or lower_name in needle):
+            role = named.get("role", "")
+            if role == "restaurant":
+                return "eat"
+            if role == "activity":
+                return "play"
+            if role == "dessert":
+                return "extra"
+    return ""
 
-        if avail.get("available"):
-            if not selected_rest:
-                selected_rest = rest
-                selected_rest["_avail"] = avail
-            else:
-                rest_alts.append(rest)
-        elif rest == named_rest:
-            wait = avail.get("queue_wait_minutes", 0)
-            plan["warnings"].append(f"⚠️ {rest['name']}：{avail.get('reason')}（等位约{wait}分钟），{avail.get('suggestion', '')}")
 
-    # --- Step 4: 搜索额外活动 ---
-    extra_params = {"city": city, "sub_type": "extra", "suitable_for": intent["suitable_for"]}
-    if intent["has_kids"]:
-        extra_params["kid_friendly"] = True
+def _role_from_observed_poi(poi: dict, intent: dict) -> str:
+    named_role = _intent_role_for_name(poi.get("name", ""), intent)
+    if named_role:
+        return named_role
+    if poi.get("sub_type") == "eat":
+        return "eat"
+    category = str(poi.get("category", "")).lower()
+    name = str(poi.get("name", "")).lower()
+    raw = str(intent.get("raw_input", "")).lower()
+    if poi.get("sub_type") == "play":
+        return "play"
+    if "citywalk" in category or "漫步" in name or ("citywalk" in raw and poi.get("sub_type") == "extra"):
+        return "play"
+    return "extra"
 
-    extra_results = call_tool("search_pois", **extra_params)
-    tool_calls.append({"tool": "search_pois", "params": extra_params, "result": f"找到{len(extra_results)}个额外活动"})
 
-    # 选离餐厅近的额外活动
-    selected_extra = None
-    if named_extra and named_extra in extra_results:
-        selected_extra = named_extra
+def _observed_by_role(observations: list[dict], intent: dict) -> dict[str, list[dict]]:
+    by_role = {"play": [], "eat": [], "extra": []}
+    seen = set()
+    for poi in _extract_observed_pois(observations):
+        poi_id = poi.get("poi_id")
+        if poi_id in seen:
+            continue
+        seen.add(poi_id)
+        role = _role_from_observed_poi(poi, intent)
+        by_role.setdefault(role, []).append(poi)
+    for role in by_role:
+        by_role[role].sort(key=lambda p: p.get("rating", 0), reverse=True)
+    return by_role
 
-    if extra_results and selected_rest and not selected_extra:
-        best_extra = None
-        best_dist = 999
-        for ex in extra_results:
-            d = call_tool("get_distance", origin_poi_id=selected_rest["poi_id"], dest_poi_id=ex["poi_id"], mode="walking")
-            tool_calls.append({"tool": "get_distance", "params": {"from": selected_rest["poi_id"], "to": ex["poi_id"]}, "result": d})
-            dist_km = d.get("distance_km", 999)
-            if dist_km < best_dist:
-                best_dist = dist_km
-                best_extra = ex
-                best_extra["_dist_from_rest"] = d
-        if best_extra:
-            selected_extra = best_extra
 
-    # --- Step 5: 计算段间距离 ---
-    distances = {}
-    if selected_attr and selected_rest:
-        d1 = call_tool("get_distance", origin_poi_id=selected_attr["poi_id"], dest_poi_id=selected_rest["poi_id"], mode="driving")
-        tool_calls.append({"tool": "get_distance", "params": {"from": selected_attr["name"], "to": selected_rest["name"]}, "result": d1})
-        distances["play_to_eat"] = d1
+def _checked_availability_ids(observations: list[dict]) -> set[str]:
+    checked = set()
+    for obs in observations:
+        if obs.get("tool") != "check_availability":
+            continue
+        params = obs.get("params", {})
+        result = obs.get("result")
+        poi_id = params.get("poi_id")
+        if isinstance(result, dict):
+            poi_id = result.get("poi_id") or poi_id
+        if poi_id:
+            checked.add(poi_id)
+    return checked
 
-    if selected_rest and selected_extra:
-        d2 = call_tool("get_distance", origin_poi_id=selected_rest["poi_id"], dest_poi_id=selected_extra["poi_id"], mode="walking")
-        tool_calls.append({"tool": "get_distance", "params": {"from": selected_rest["name"], "to": selected_extra["name"]}, "result": d2})
-        distances["eat_to_extra"] = d2
 
-    # --- Step 6: 编排时间表 ---
-    schedule = []
-    step_num = 1
+def _availability_by_id(observations: list[dict]) -> dict[str, dict]:
+    availability = {}
+    for obs in observations:
+        if obs.get("tool") != "check_availability":
+            continue
+        result = obs.get("result")
+        if not isinstance(result, dict):
+            continue
+        poi_id = result.get("poi_id") or obs.get("params", {}).get("poi_id")
+        if poi_id:
+            availability[poi_id] = result
+    return availability
 
-    if selected_attr:
-        visit_h = selected_attr.get("avg_visit_hours", 2)
-        if intent["time_window_hours"] <= 3 and selected_attr.get("category", "").lower() == "citywalk":
-            visit_h = min(visit_h, 0.75)
-        s_time = f"{int(current_time):02d}:{int((current_time % 1) * 60):02d}"
-        end_time_val = current_time + visit_h
-        e_time = f"{int(end_time_val):02d}:{int((end_time_val % 1) * 60):02d}"
-        travel_min = distances.get("play_to_eat", {}).get("duration_minutes", 30)
 
-        schedule.append({
-            "step": step_num, "type": "play", "name": selected_attr["name"],
-            "poi_id": selected_attr["poi_id"], "start_time": s_time, "end_time": e_time,
-            "duration_hours": visit_h, "travel_to_next_minutes": travel_min, "detail": selected_attr,
-        })
-        current_time = end_time_val + travel_min / 60
-        step_num += 1
+def _needs_unavailable_alternative(role: str, by_role: dict[str, list[dict]], availability: dict[str, dict]) -> bool:
+    candidates = by_role.get(role, [])
+    if not candidates:
+        return False
+    checked = [
+        availability[p["poi_id"]]
+        for p in candidates
+        if p.get("poi_id") in availability
+    ]
+    return bool(checked) and all(not item.get("available") for item in checked)
 
-    if selected_rest:
-        s_time = f"{int(current_time):02d}:{int((current_time % 1) * 60):02d}"
-        dining_h = selected_rest.get("avg_dining_hours", 1)
-        if intent["time_window_hours"] <= 3:
-            dining_h = min(dining_h, 1.0)
-        end_time_val = current_time + dining_h
-        e_time = f"{int(end_time_val):02d}:{int((end_time_val % 1) * 60):02d}"
-        travel_min = distances.get("eat_to_extra", {}).get("duration_minutes", 10)
 
-        schedule.append({
-            "step": step_num, "type": "eat", "name": selected_rest["name"],
-            "poi_id": selected_rest["poi_id"], "start_time": s_time, "end_time": e_time,
-            "duration_hours": dining_h, "travel_to_next_minutes": travel_min, "detail": selected_rest,
-        })
-        current_time = end_time_val + travel_min / 60
-        step_num += 1
-
-    if selected_extra:
-        s_time = f"{int(current_time):02d}:{int((current_time % 1) * 60):02d}"
-        extra_h = min(selected_extra.get("avg_visit_hours", 1), 1.5)
-        if intent["time_window_hours"] <= 3:
-            extra_h = min(extra_h, 0.5)
-        end_time_val = current_time + extra_h
-        e_time = f"{int(end_time_val):02d}:{int((end_time_val % 1) * 60):02d}"
-
-        schedule.append({
-            "step": step_num, "type": "extra", "name": selected_extra["name"],
-            "poi_id": selected_extra["poi_id"], "start_time": s_time, "end_time": e_time,
-            "duration_hours": extra_h, "travel_to_next_minutes": 0, "detail": selected_extra,
-        })
-
-    # --- Step 7: 冲突检查 ---
-    if len(schedule) >= 2:
-        conflict = call_tool("check_time_conflict", schedule=schedule)
-        tool_calls.append({"tool": "check_time_conflict", "params": {"steps": len(schedule)}, "result": conflict})
-        if conflict.get("has_conflict"):
-            for c in conflict["conflicts"]:
-                plan["warnings"].append(f"⏰ {c['issue']} → {c['suggestion']}")
-
-    # --- Step 8: 附加服务 ---
-    services = call_tool("list_extra_services")
-    plan["extra_services_available"] = services
-    tool_calls.append({"tool": "list_extra_services", "params": {}, "result": f"{len(services)}个服务可用"})
-
-    plan["schedule"] = schedule
-    plan["alternatives"] = {
-        "attractions": attr_alts[:2],
-        "restaurants": rest_alts[:2],
+def _search_params_for_role(role: str, intent: dict) -> dict:
+    raw = str(intent.get("raw_input", "")).lower()
+    params = {
+        "city": intent.get("city", "上海"),
+        "sub_type": role,
+        "suitable_for": intent.get("suitable_for", ""),
     }
-    plan["tool_calls"] = tool_calls
-    plan["distances"] = distances
+    if intent.get("has_kids"):
+        params["kid_friendly"] = True
+    if role == "eat" and intent.get("has_diet_person"):
+        params["diet_friendly"] = True
+    if role == "play" and any(k in raw for k in ("citywalk", "漫步", "街区", "逛")):
+        params["tags"] = ["citywalk"]
+    if role == "eat" and any(k in raw for k in ("烧烤", "烤肉")):
+        params["keyword"] = "烧烤"
+    if role == "eat" and any(k in raw for k in ("火锅",)):
+        params["keyword"] = "火锅"
+    if role == "extra" and any(k in raw for k in ("甜品", "咖啡", "cafe", "下午茶")):
+        params["keyword"] = "咖啡 甜品"
+    for named in intent.get("named_pois", []):
+        if not isinstance(named, dict):
+            continue
+        if role == "extra" and named.get("role") == "dessert":
+            params.setdefault("keyword", "咖啡 甜品")
+        if role == "eat" and named.get("role") == "restaurant":
+            name = str(named.get("name", ""))
+            if "烧烤" in name or "烤肉" in name:
+                params.setdefault("keyword", "烧烤")
+    return {k: v for k, v in params.items() if v not in ("", None)}
 
-    return plan
+
+def _alternative_search_params_for_role(role: str, intent: dict) -> dict:
+    params = _search_params_for_role(role, intent)
+    # Once a required named POI is unavailable, broaden the search to find a
+    # feasible substitute instead of repeating the exact unavailable category.
+    params.pop("keyword", None)
+    if role == "play":
+        params.pop("tags", None)
+    return params
 
 
-# ============================================================
-# Stage 3: Execute 执行
-# ============================================================
+def _normalize_tool_call(tool: str, params: dict, intent: dict, observations: list[dict], target_date: str) -> dict | None:
+    params = dict(params or {})
+    city = str(params.get("city") or intent.get("city") or "上海")
+    num_people = _coerce_int(params.get("num_people"), int(intent.get("num_people") or 2))
 
-def execute_plan(plan: dict, confirm: bool = True, service_ids: list[str] = None) -> dict:
-    """执行预订 + 附加服务下单"""
-    results = {"reservations": [], "services": [], "tool_calls": []}
-    target_date = plan.get("target_date", datetime.date.today().strftime("%Y-%m-%d"))
-    num_people = plan["intent"]["num_people"]
+    if tool == "get_weather":
+        return {"city": city, "date": str(params.get("date") or target_date)}
 
-    # 预订行程中的每个环节
-    for item in plan["schedule"]:
-        poi_id = item["poi_id"]
-        time_slot = item["start_time"]
+    if tool == "resolve_poi":
+        name = str(params.get("name") or params.get("query") or "").strip()
+        if not name:
+            return None
+        return {"name": name, "city": city}
 
-        if confirm:
-            res = call_tool("make_reservation", poi_id=poi_id, date=target_date, time_slot=time_slot, num_people=num_people)
-            results["tool_calls"].append({"tool": "make_reservation", "params": {"poi_id": poi_id, "time": time_slot}, "result": res})
-            results["reservations"].append(res)
+    if tool == "search_pois":
+        normalized = {"city": city}
+        sub_type = _normalize_sub_type(str(params.get("sub_type") or params.get("type") or ""))
+        if sub_type:
+            normalized["sub_type"] = sub_type
+        if params.get("keyword"):
+            normalized["keyword"] = str(params["keyword"])
+        tags = _normalize_tags(params.get("tags"))
+        if tags:
+            normalized["tags"] = tags
+        if params.get("suitable_for") or intent.get("suitable_for"):
+            normalized["suitable_for"] = str(params.get("suitable_for") or intent.get("suitable_for"))
+        if params.get("budget_max") or intent.get("budget_per_person"):
+            normalized["budget_max"] = _coerce_int(params.get("budget_max"), int(intent.get("budget_per_person") or 0))
+        for key in ("kid_friendly", "diet_friendly"):
+            if key in params:
+                normalized[key] = bool(params[key])
+        return normalized
+
+    if tool == "search_nearby":
+        anchor = _poi_id_from_value(params.get("anchor_poi_id") or params.get("poi_id") or params.get("anchor"), observations)
+        if not anchor:
+            return None
+        category = str(params.get("category") or params.get("keyword") or "").strip()
+        category = CATEGORY_ALIASES.get(category.lower(), category)
+        normalized = {
+            "anchor_poi_id": anchor,
+            "category": category,
+            "radius_km": _coerce_float(params.get("radius_km"), 2.0),
+        }
+        tags = _normalize_tags(params.get("tags"))
+        if tags:
+            normalized["tags"] = tags
+        return normalized
+
+    if tool == "check_availability":
+        poi_id = _poi_id_from_value(params.get("poi_id") or params.get("name"), observations)
+        if not poi_id:
+            return None
+        return {"poi_id": poi_id, "date": str(params.get("date") or target_date), "num_people": num_people}
+
+    if tool == "get_distance":
+        origin = _poi_id_from_value(params.get("origin_poi_id") or params.get("origin") or params.get("from"), observations)
+        dest = _poi_id_from_value(params.get("dest_poi_id") or params.get("destination") or params.get("to"), observations)
+        if not origin or not dest or origin == dest:
+            return None
+        return {"origin_poi_id": origin, "dest_poi_id": dest, "mode": str(params.get("mode") or "walking")}
+
+    if tool == "list_extra_services":
+        return {}
+
+    return None
+
+
+def _fallback_react_decision(round_no: int, intent: dict, observations: list[dict], target_date: str) -> dict:
+    city = intent.get("city", "上海")
+    num_people = intent.get("num_people", 2)
+    if round_no == 1:
+        calls = [{"tool": "get_weather", "params": {"city": city, "date": target_date}}]
+        named_pois = [n for n in intent.get("named_pois", []) if isinstance(n, dict) and n.get("name")]
+        if named_pois:
+            for named in named_pois[:3]:
+                calls.append({"tool": "resolve_poi", "params": {"name": named.get("name", ""), "city": city}})
         else:
-            results["reservations"].append({"status": "待确认", "poi_name": item["name"]})
-
-    # 附加服务
-    if service_ids and confirm:
-        rest_item = next((s for s in plan["schedule"] if s["type"] == "eat"), None)
-        delivery_addr = rest_item["detail"]["address"] if rest_item else "待定"
-        delivery_time = rest_item["start_time"] if rest_item else "待定"
-
-        for sid in service_ids:
-            res = call_tool("order_extra_service", service_id=sid, delivery_address=delivery_addr, delivery_time=delivery_time, note="")
-            results["tool_calls"].append({"tool": "order_extra_service", "params": {"service_id": sid}, "result": res})
-            results["services"].append(res)
-
-    return results
-
-
-# ============================================================
-# Stage 4: Report 报告生成
-# ============================================================
-
-def generate_report(plan: dict, execution: dict = None) -> dict:
-    intent = plan["intent"]
-    schedule = plan["schedule"]
-    weather = plan.get("weather", {})
-
-    report = {
-        "title": "",
-        "summary": "",
-        "scenario_label": "",
-        "persona_summary": "",
-        "weather_tip": "",
-        "schedule_cards": [],
-        "warnings": plan.get("warnings", []),
-        "alternatives": [],
-        "reservations": [],
-        "services": [],
-        "extra_services_available": plan.get("extra_services_available", []),
-        "evidence_notes": plan.get("evidence_notes", []),
-        "planner_mode": plan.get("planner_mode", "legacy_plan_trip"),
-        "react_observation_count": len(plan.get("react_observations", [])),
-        "total_budget": 0,
-        "share_text": "",
-    }
-
-    # 场景标签
-    scenario_map = {"family": "👨‍👩‍👧 亲子出游", "friends": "👫 朋友聚会", "general": "🏖 周末出游"}
-    report["scenario_label"] = scenario_map.get(intent["scenario"], "🏖 周末出游")
-    report["title"] = f"{intent['city']}{report['scenario_label']}方案"
-
-    # 人群画像摘要
-    persona_parts = [f"{intent['num_people']}人"]
-    if intent["has_kids"]:
-        persona_parts.append(f"带{intent.get('kid_age', '')}岁小朋友")
-    if intent["has_diet_person"]:
-        persona_parts.append("有减肥需求")
-    if intent.get("gender_mix"):
-        persona_parts.append(intent["gender_mix"].replace("M", "男").replace("F", "女"))
-    if intent["need_nearby"]:
-        persona_parts.append("不要离家太远")
-    report["persona_summary"] = "，".join(persona_parts)
-
-    # 天气
-    if weather:
-        report["weather_tip"] = f"🌤 {weather.get('city', '')}当天{weather.get('condition', '')}，{weather.get('temp_low', '')}~{weather.get('temp_high', '')}°C。{weather.get('tip', '')}"
-
-    # 行程卡片
-    total_cost = 0
-    type_labels = {"play": "🎯 玩", "eat": "🍜 吃", "extra": "🎉 逛"}
-
-    for item in schedule:
-        detail = item.get("detail", {})
-        price = detail.get("price", detail.get("avg_price", 0))
-        item_cost = price * intent["num_people"]
-        total_cost += item_cost
-
-        card = {
-            "step": item["step"],
-            "type": item["type"],
-            "type_label": type_labels.get(item["type"], "📍"),
-            "name": item["name"],
-            "time": f"{item['start_time']} - {item['end_time']}",
-            "address": detail.get("address", ""),
-            "price_info": f"{'¥' + str(price) + '/人' if price > 0 else '免费'}（{intent['num_people']}人共¥{item_cost}）",
-            "highlights": detail.get("highlights", []),
-            "reviews": detail.get("recent_reviews", [])[:2],
-            "rating": detail.get("rating", 0),
-            "tips": [],
-            "diet_info": "",
+            calls.extend([
+                {"tool": "search_pois", "params": _search_params_for_role("play", intent)},
+                {"tool": "search_pois", "params": _search_params_for_role("eat", intent)},
+                {"tool": "search_pois", "params": _search_params_for_role("extra", intent)},
+            ])
+        return {
+            "round_goal": "确认基础事实",
+            "visible_thought": "先确认天气，并把用户点名地点或基础候选查出来。",
+            "tool_calls": calls[:4],
+            "ready_to_plan": False,
         }
 
-        # 餐厅额外信息
-        if item["type"] == "eat":
-            wait = detail.get("queue_wait_minutes", 0)
-            if wait > 0:
-                card["tips"].append(f"预计等位{wait}分钟，建议提前到达或使用代排队服务")
-            if detail.get("has_kids_chair"):
-                card["tips"].append("✅ 有儿童餐椅")
-            if detail.get("diet_friendly") and detail.get("diet_options"):
-                card["diet_info"] = "🥗 减肥友好：" + "、".join(detail["diet_options"][:3])
+    by_role = _observed_by_role(observations, intent)
+    checked_ids = _checked_availability_ids(observations)
+    availability = _availability_by_id(observations)
 
-        if item.get("travel_to_next_minutes", 0) > 0:
-            card["tips"].append(f"到下一站约{item['travel_to_next_minutes']}分钟")
-
-        report["schedule_cards"].append(card)
-
-    report["total_budget"] = total_cost
-
-    # 摘要
-    if schedule:
-        chain = " → ".join([f"{s['name']}" for s in schedule])
-        total_hours = sum(s.get("duration_hours", 0) for s in schedule)
-        report["summary"] = f"为你规划了{len(schedule)}个环节：{chain}。预计总花费¥{total_cost}，时长约{total_hours:.1f}小时。{intent['start_time']}出发，轻松搞定！"
-    else:
-        report["summary"] = "抱歉，暂未找到完全匹配的方案，请尝试调整条件。"
-
-    # 备选
-    for cat, items in plan.get("alternatives", {}).items():
-        for item in items:
-            if isinstance(item, dict) and "name" in item:
-                report["alternatives"].append({
-                    "name": item["name"], "category": item.get("category", ""),
-                    "rating": item.get("rating", 0),
-                    "price": item.get("price", item.get("avg_price", 0)),
+    if round_no == 2:
+        calls = []
+        for role in ("play", "eat", "extra"):
+            candidates = by_role.get(role, [])
+            unchecked = [p for p in candidates if p.get("poi_id") not in checked_ids]
+            if unchecked:
+                calls.append({
+                    "tool": "check_availability",
+                    "params": {"poi_id": unchecked[0]["poi_id"], "date": target_date, "num_people": num_people},
                 })
+            else:
+                calls.append({
+                    "tool": "search_pois",
+                    "params": _search_params_for_role(role, intent),
+                })
+        eat_anchor = by_role.get("eat", [{}])[0].get("poi_id") if by_role.get("eat") else None
+        if eat_anchor and len(calls) < 4 and not by_role.get("extra"):
+            calls.append({"tool": "search_nearby", "params": {"anchor_poi_id": eat_anchor, "category": "甜品", "radius_km": 2.0}})
+        return {
+            "round_goal": "补齐可用性和缺失候选",
+            "visible_thought": "已有候选后先核验是否可用；还缺的环节继续搜索，而不是按固定顺序硬排。",
+            "tool_calls": calls[:4],
+            "ready_to_plan": False,
+        }
 
-    # 预订和服务结果
-    if execution:
-        report["reservations"] = execution.get("reservations", [])
-        report["services"] = execution.get("services", [])
-
-    # 生成分享文案
-    share_result = call_tool("generate_share_text", plan_summary=report)
-    report["share_text"] = share_result.get("text", "")
-
-    if llm_enabled() and schedule:
-        try:
-            llm_report = chat_json(
-                REPORT_SYSTEM,
-                json.dumps({
-                    "intent": intent,
-                    "schedule": schedule,
-                    "weather": weather,
-                    "warnings": report["warnings"],
-                    "evidence_notes": report["evidence_notes"],
-                    "planner_mode": report["planner_mode"],
-                    "total_budget": report["total_budget"],
-                    "reservations": report["reservations"],
-                    "services": report["services"],
-                    "fallback_report": report,
-                }, ensure_ascii=False),
-                temperature=0.35,
-            )
-            for key in ("title", "summary", "share_text"):
-                if llm_report.get(key):
-                    report[key] = llm_report[key]
-        except (LLMUnavailable, KeyError, TypeError, ValueError, json.JSONDecodeError):
-            report["llm_report_fallback"] = True
-
-    return report
+    play = (by_role.get("play") or [None])[0]
+    rest = (by_role.get("eat") or [None])[0]
+    extra = (by_role.get("extra") or [None])[0]
+    calls = []
+    for role in ("play", "eat", "extra"):
+        if _needs_unavailable_alternative(role, by_role, availability):
+            calls.append({
+                "tool": "search_pois",
+                "params": _alternative_search_params_for_role(role, intent),
+            })
+    if play and rest:
+        calls.append({"tool": "get_distance", "params": {"origin_poi_id": play["poi_id"], "dest_poi_id": rest["poi_id"], "mode": "walking"}})
+    if rest and extra:
+        calls.append({"tool": "get_distance", "params": {"origin_poi_id": rest["poi_id"], "dest_poi_id": extra["poi_id"], "mode": "walking"}})
+    for poi in (play, rest, extra):
+        if poi and poi.get("poi_id") not in checked_ids and len(calls) < 3:
+            calls.append({"tool": "check_availability", "params": {"poi_id": poi["poi_id"], "date": target_date, "num_people": num_people}})
+    calls.append({"tool": "list_extra_services", "params": {}})
+    return {
+        "round_goal": "计算路线并补齐服务",
+        "visible_thought": "地点和排队信息基本够了，最后核算站点间通勤，并确认可以一键执行的服务。",
+        "tool_calls": calls[:4],
+        "ready_to_plan": True,
+    }
 
 
-# ============================================================
-# 主流程入口
-# ============================================================
+def _react_decision(round_no: int, intent: dict, clarifications: dict, observations: list[dict], target_date: str) -> dict:
+    if not llm_enabled():
+        return _fallback_react_decision(round_no, intent, observations, target_date)
+    try:
+        decision = chat_json(
+            REACT_SYSTEM,
+            json.dumps({
+                "round": round_no,
+                "max_rounds": 3,
+                "target_date": target_date,
+                "intent": intent,
+                "clarifications": clarifications,
+                "observations": observations[-10:],
+            }, ensure_ascii=False),
+            temperature=0.15,
+        )
+        calls = []
+        for call in decision.get("tool_calls", [])[:4]:
+            tool = call.get("tool")
+            params = call.get("params") or {}
+            if tool in REACT_ALLOWED_TOOLS and isinstance(params, dict):
+                normalized = _normalize_tool_call(tool, params, intent, observations, target_date)
+                if normalized is not None:
+                    calls.append({"tool": tool, "params": normalized})
+        if not calls:
+            return _fallback_react_decision(round_no, intent, observations, target_date)
+        decision["tool_calls"] = calls
+        return decision
+    except (LLMUnavailable, KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return _fallback_react_decision(round_no, intent, observations, target_date)
 
-def run_agent(user_input: str, auto_book: bool = False, service_ids: list[str] = None, clarifications: dict | None = None) -> dict:
+
+def _as_items(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _collect_react_evidence(raw_observations: list[dict]) -> dict:
+    evidence = {
+        "weather": {},
+        "pois": {},
+        "availability": {},
+        "distances": {},
+        "services": [],
+        "unknown_pois": [],
+        "errors": [],
+        "tool_calls": [],
+    }
+
+    for obs in raw_observations:
+        tool = obs.get("tool")
+        params = obs.get("params", {})
+        result = obs.get("result")
+        evidence["tool_calls"].append({
+            "tool": tool,
+            "params": params,
+            "result": _compact_observation(result),
+        })
+
+        if tool == "get_weather" and isinstance(result, dict):
+            evidence["weather"] = result
+            continue
+
+        if isinstance(result, dict) and result.get("error"):
+            evidence["errors"].append({
+                "tool": tool,
+                "params": params,
+                "error": result.get("error"),
+            })
+            continue
+
+        if tool == "resolve_poi" and isinstance(result, dict) and not result.get("found"):
+            evidence["unknown_pois"].append({
+                "query": result.get("query") or params.get("name"),
+                "reason": result.get("reason", "mock 数据未收录"),
+                "fallback_strategy": result.get("fallback_strategy", "search_similar"),
+            })
+            continue
+
+        if tool == "check_availability" and isinstance(result, dict):
+            poi_id = result.get("poi_id") or params.get("poi_id")
+            if poi_id:
+                evidence["availability"][poi_id] = result
+            continue
+
+        if tool == "get_distance" and isinstance(result, dict):
+            origin = params.get("origin_poi_id")
+            dest = params.get("dest_poi_id")
+            if origin and dest:
+                evidence["distances"][(origin, dest)] = result
+            continue
+
+        if tool == "list_extra_services" and isinstance(result, list):
+            evidence["services"] = result
+            continue
+
+        for item in _as_items(result):
+            if not isinstance(item, dict):
+                continue
+            poi = item.get("poi") if isinstance(item.get("poi"), dict) else item
+            poi_id = poi.get("poi_id")
+            if poi_id:
+                merged = dict(evidence["pois"].get(poi_id, {}))
+                merged.update(poi)
+                evidence["pois"][poi_id] = merged
+
+    return evidence
+
+
+def _named_role_map(intent: dict) -> dict[str, str]:
+    roles = {}
+    for named in intent.get("named_pois", []):
+        if isinstance(named, dict) and named.get("name"):
+            roles[named["name"].lower()] = named.get("role", "")
+    return roles
+
+
+def _role_for_poi(poi: dict, role_map: dict[str, str]) -> str:
+    name = (poi.get("name") or "").lower()
+    aliases = [a.lower() for a in poi.get("aliases", [])]
+    for needle, role in role_map.items():
+        if needle in name or any(needle in alias or alias in needle for alias in aliases):
+            if role == "activity":
+                return "play"
+            if role == "restaurant":
+                return "eat"
+            if role == "dessert":
+                return "extra"
+
+    if poi.get("sub_type") == "eat":
+        return "eat"
+    tags = set(poi.get("tags", []))
+    category = str(poi.get("category", "")).lower()
+    if "citywalk" in tags or "citywalk" in category:
+        return "play"
+    if poi.get("sub_type") == "play":
+        return "play"
+    return "extra"
+
+
+def _is_required_named_poi(poi: dict, intent: dict) -> bool:
+    name = (poi.get("name") or "").lower()
+    aliases = [a.lower() for a in poi.get("aliases", [])]
+    for named in intent.get("named_pois", []):
+        if not isinstance(named, dict) or not named.get("required"):
+            continue
+        needle = str(named.get("name", "")).lower()
+        if needle and (needle in name or name in needle or any(needle in alias or alias in needle for alias in aliases)):
+            return True
+    return False
+
+
+def _availability_ok(evidence: dict, poi_id: str) -> bool:
+    avail = evidence["availability"].get(poi_id)
+    return True if not avail else bool(avail.get("available"))
+
+
+def _pick_poi(candidates: list[dict], evidence: dict, prefer_required: bool = False) -> dict | None:
+    if not candidates:
+        return None
+    available = [p for p in candidates if _availability_ok(evidence, p["poi_id"])]
+    pool = available or candidates
+    return sorted(pool, key=lambda p: (p.get("rating", 0), -p.get("queue_wait_minutes", 0)), reverse=True)[0]
+
+
+def _pick_play_poi(candidates: list[dict], evidence: dict, intent: dict) -> dict | None:
+    if not candidates:
+        return None
+    raw = intent.get("raw_input", "")
+    pool = [p for p in candidates if _availability_ok(evidence, p["poi_id"])] or candidates
+    if re.search(r"citywalk|Citywalk|漫步|街区|逛", raw):
+        citywalk = [
+            p for p in pool
+            if "citywalk" in p.get("tags", []) or "citywalk" in str(p.get("category", "")).lower()
+        ]
+        if citywalk:
+            pool = citywalk
+    if intent.get("time_window_hours", 3) <= 3:
+        short = [p for p in pool if float(p.get("avg_visit_hours", 1.0)) <= 2.0]
+        if short:
+            pool = short
+    return sorted(pool, key=lambda p: p.get("rating", 0), reverse=True)[0]
+
+
+def _duration_for(role: str, poi: dict, intent: dict) -> float:
+    if role == "play":
+        duration = float(poi.get("avg_visit_hours", 1.2))
+        if intent.get("time_window_hours", 3) <= 3:
+            return min(duration, 0.75 if "citywalk" in [*poi.get("tags", []), str(poi.get("category", "")).lower()] else 1.0)
+        return min(duration, 2.0)
+    if role == "eat":
+        return min(float(poi.get("avg_dining_hours", 1.0)), 1.0 if intent.get("time_window_hours", 3) <= 3 else 1.5)
+    return min(float(poi.get("avg_visit_hours", 0.6)), 0.6 if intent.get("time_window_hours", 3) <= 3 else 1.0)
+
+
+def _format_time(hour_float: float) -> str:
+    hour = int(hour_float)
+    minute = int(round((hour_float - hour) * 60))
+    if minute >= 60:
+        hour += 1
+        minute -= 60
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _travel_minutes(evidence: dict, origin_id: str, dest_id: str, default: int = 10) -> int:
+    dist = evidence["distances"].get((origin_id, dest_id)) or evidence["distances"].get((dest_id, origin_id))
+    if isinstance(dist, dict) and dist.get("duration_minutes"):
+        return int(dist["duration_minutes"])
+    return default
+
+
+def _plan_from_react_observations(intent: dict, raw_observations: list[dict], target_date: str) -> dict | None:
+    """Build the final plan from facts gathered by the ReAct loop, not from the fixed plan_trip pipeline."""
+    evidence = _collect_react_evidence(raw_observations)
+    role_map = _named_role_map(intent)
+    by_role = {"play": [], "eat": [], "extra": []}
+
+    for poi in evidence["pois"].values():
+        role = _role_for_poi(poi, role_map)
+        if role in by_role:
+            by_role[role].append(poi)
+
+    selected_play = _pick_play_poi(by_role["play"], evidence, intent)
+    selected_rest = _pick_poi(by_role["eat"], evidence)
+    selected_extra = _pick_poi([p for p in by_role["extra"] if p.get("poi_id") != (selected_play or {}).get("poi_id")], evidence)
+
+    if not selected_rest or not (selected_play or selected_extra):
+        return None
+
+    ordered = []
+    if selected_play:
+        ordered.append(("play", selected_play))
+    ordered.append(("eat", selected_rest))
+    if selected_extra:
+        ordered.append(("extra", selected_extra))
+
+    current_time = float(int(intent.get("start_time", "14:00").split(":")[0]))
+    try:
+        h, m = map(int, intent.get("start_time", "14:00").split(":"))
+        current_time = h + m / 60
+    except (ValueError, TypeError):
+        current_time = 14.0
+    start_time_value = current_time
+
+    schedule = []
+    warnings = []
+    evidence_notes = []
+    num_people = intent.get("num_people", 2)
+
+    weather = evidence["weather"]
+    if weather:
+        evidence_notes.append(f"天气：{weather.get('condition')}，{weather.get('tip', '')}")
+    for unknown in evidence["unknown_pois"]:
+        msg = f"{unknown.get('query')}：{unknown.get('reason')}，已转为替代搜索"
+        evidence_notes.append(msg)
+        warnings.append(f"ℹ️ {msg}")
+    for error in evidence["errors"]:
+        warnings.append(f"⚠️ {error.get('tool')} 工具返回异常：{error.get('error')}")
+    warned_unavailable_ids = set()
+    for poi_id, avail in evidence["availability"].items():
+        if avail.get("available"):
+            continue
+        poi = evidence["pois"].get(poi_id, {"name": poi_id})
+        if not _is_required_named_poi(poi, intent):
+            continue
+        msg = f"⚠️ {poi.get('name', poi_id)}：{avail.get('reason', '当前不可用')}，已改用可执行替代"
+        warnings.append(msg)
+        evidence_notes.append(msg)
+        warned_unavailable_ids.add(poi_id)
+
+    for idx, (role, poi) in enumerate(ordered, start=1):
+        duration = _duration_for(role, poi, intent)
+        start = _format_time(current_time)
+        end_time = current_time + duration
+        end = _format_time(end_time)
+        next_item = ordered[idx] if idx < len(ordered) else None
+        travel = _travel_minutes(evidence, poi["poi_id"], next_item[1]["poi_id"]) if next_item else 0
+
+        avail = evidence["availability"].get(poi["poi_id"])
+        detail = dict(poi)
+        if avail:
+            detail["_avail"] = avail
+            if avail.get("queue_wait_minutes") is not None:
+                detail["queue_wait_minutes"] = avail["queue_wait_minutes"]
+                evidence_notes.append(f"{poi['name']}：排队约{avail['queue_wait_minutes']}分钟")
+            if not avail.get("available") and poi["poi_id"] not in warned_unavailable_ids:
+                warning = f"⚠️ {poi['name']}：{avail.get('reason', '当前不可用')}"
+                warnings.append(warning)
+                evidence_notes.append(warning)
+
+        schedule.append({
+            "step": idx,
+            "type": role,
+            "name": poi["name"],
+            "poi_id": poi["poi_id"],
+            "start_time": start,
+            "end_time": end,
+            "duration_hours": duration,
+            "travel_to_next_minutes": travel,
+            "detail": detail,
+        })
+        current_time = end_time + travel / 60
+
+    total_window = current_time - start_time_value
+    if total_window > intent.get("time_window_hours", 3) + 0.25:
+        warnings.append(f"⏰ ReAct 方案预计约{total_window:.1f}小时，略超出用户窗口，建议现场压缩第一站停留")
+
+    alternatives = {
+        "attractions": [p for p in by_role["play"] if selected_play and p["poi_id"] != selected_play["poi_id"]][:2],
+        "restaurants": [p for p in by_role["eat"] if p["poi_id"] != selected_rest["poi_id"]][:2],
+        "extras": [p for p in by_role["extra"] if selected_extra and p["poi_id"] != selected_extra["poi_id"]][:2],
+    }
+
+    return {
+        "intent": intent,
+        "target_date": target_date,
+        "weather": weather,
+        "schedule": schedule,
+        "alternatives": alternatives,
+        "warnings": warnings,
+        "extra_services_available": evidence["services"],
+        "tool_calls": evidence["tool_calls"],
+        "distances": {f"{a}->{b}": v for (a, b), v in evidence["distances"].items()},
+        "react_observations": [_compact_observation(obs.get("result")) for obs in raw_observations],
+        "evidence_notes": evidence_notes,
+        "planner_mode": "react_observation_plan",
+    }
+
+
+def _run_react_agent(user_input: str, auto_book: bool = False, service_ids: list[str] = None, clarifications: dict | None = None) -> dict:
+    clarifications = clarifications or {}
     intent = parse_intent(user_input, clarifications=clarifications)
-    plan = plan_trip(intent)
+    target_date = _target_saturday()
+    observations = []
+    raw_observations = []
+
+    for round_no in range(1, 4):
+        decision = _react_decision(round_no, intent, clarifications, observations, target_date)
+        for tc in decision.get("tool_calls", []):
+            tool = tc["tool"]
+            params = tc.get("params", {})
+            result = call_tool(tool, **params)
+            observations.append({"round": round_no, "tool": tool, "params": params, "result": _compact_observation(result)})
+            raw_observations.append({"round": round_no, "tool": tool, "params": params, "result": result})
+        if decision.get("ready_to_plan") and round_no >= 2:
+            break
+
+    plan = _plan_from_react_observations(intent, raw_observations, target_date)
+    if plan is None:
+        plan = plan_trip(intent)
+        plan["planner_mode"] = "fallback_plan_trip"
+        plan["react_observations"] = observations
+        plan["warnings"] = [
+            "⚠️ ReAct observation 不足以生成完整路线，已回退到确定性 planner 保证演示成功",
+            *plan.get("warnings", []),
+        ]
 
     execution = None
     if auto_book:
         execution = execute_plan(plan, confirm=True, service_ids=service_ids or intent.get("extra_services", []))
 
     report = generate_report(plan, execution)
-
-    total_tool_calls = len(plan.get("tool_calls", []))
-    if execution:
-        total_tool_calls += len(execution.get("tool_calls", []))
-
     return {
+        "success": True,
         "intent": intent,
         "plan": plan,
         "execution": execution,
         "report": report,
-        "tool_call_count": total_tool_calls,
+        "tool_call_count": len(plan.get("tool_calls", [])) + len((execution or {}).get("tool_calls", [])),
+        "planner_mode": plan.get("planner_mode"),
     }
 
 
-# ============================================================
-# CLI Demo
-# ============================================================
+def _fallback_questions(intent: dict) -> list[dict]:
+    """Deterministic clarification fallback when LLM is unavailable or skips it."""
+    raw = intent.get("raw_input", "")
+    questions = []
+
+    if intent.get("named_pois"):
+        questions.append({
+            "id": "queue_strategy",
+            "question": "指定餐厅如果排队久，怎么处理？",
+            "options": [
+                {"label": "必须保留", "description": "接受代排队"},
+                {"label": "少排队", "description": "可换同类餐厅"},
+                {"label": "两套对比", "description": "原计划 + 备选"},
+                {"label": "先吃再逛", "description": "避开晚高峰"},
+            ],
+        })
+
+    if not any(k in raw for k in ["少排队", "少走路", "好拍照", "轻松", "多逛"]):
+        questions.append({
+            "id": "trip_priority",
+            "question": "这趟更看重什么？",
+            "options": [
+                {"label": "好拍照", "description": "路线更出片"},
+                {"label": "少排队", "description": "减少等待"},
+                {"label": "少走路", "description": "站点更近"},
+                {"label": "多逛逛", "description": "多放点点位"},
+            ],
+        })
+
+    if any(k in raw.lower() for k in ["甜品", "咖啡", "cafe", "下午茶"]):
+        questions.append({
+            "id": "dessert_style",
+            "question": "甜品 / 咖啡更偏哪种？",
+            "options": [
+                {"label": "像 eau cafe", "description": "安静、有设计感"},
+                {"label": "网红打卡", "description": "拍照优先"},
+                {"label": "不用排队", "description": "效率优先"},
+                {"label": "可替换", "description": "系统决定"},
+            ],
+        })
+
+    return questions[:4]
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index():
+    """返回前端页面"""
+    html_path = Path(__file__).parent / "index.html"
+    return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+
+
+@app.post("/api/plan")
+async def api_plan(request: Request):
+    """
+    核心接口：接收用户输入，返回完整方案
+    流式返回各阶段结果，前端可逐步渲染
+    """
+    body = await request.json()
+    user_input = body.get("input", "")
+    auto_book = body.get("auto_book", False)
+    service_ids = body.get("service_ids", [])
+    clarifications = body.get("clarifications", {})
+
+    if not user_input.strip():
+        return JSONResponse({"error": "请输入你的出游需求"}, status_code=400)
+
+    # 完整执行 ReAct Agent。旧的 Intent -> Plan -> Execute -> Report 只保留为 fallback。
+    result = _run_react_agent(user_input, auto_book=auto_book, service_ids=service_ids, clarifications=clarifications)
+
+    return JSONResponse({
+        "success": True,
+        "intent": result["intent"],
+        "plan": {
+            "planner_mode": result["plan"].get("planner_mode"),
+            "react_observation_count": len(result["plan"].get("react_observations", [])),
+            "weather": result["plan"].get("weather"),
+            "schedule": [
+                {
+                    "step": s["step"],
+                    "type": s["type"],
+                    "name": s["name"],
+                    "start_time": s["start_time"],
+                    "end_time": s["end_time"],
+                    "duration_hours": s.get("duration_hours"),
+                    "travel_to_next_minutes": s.get("travel_to_next_minutes", 0),
+                }
+                for s in result["plan"]["schedule"]
+            ],
+            "warnings": result["plan"].get("warnings", []),
+            "tool_calls": [
+                {"tool": tc["tool"], "params": {k: v for k, v in tc["params"].items() if k != "result"}}
+                for tc in result["plan"].get("tool_calls", [])
+            ],
+        },
+        "report": result["report"],
+        "execution": result.get("execution"),
+        "tool_call_count": result["tool_call_count"],
+    })
+
+
+@app.post("/api/clarify")
+async def api_clarify(request: Request):
+    """LLM-first intent understanding and clarification question generation."""
+    body = await request.json()
+    user_input = body.get("input", "")
+    if not user_input.strip():
+        return JSONResponse({"error": "请输入你的出游需求"}, status_code=400)
+
+    intent = parse_intent(user_input)
+    questions = intent.get("clarification_questions") or _fallback_questions(intent)
+    return JSONResponse({
+        "success": True,
+        "intent": intent,
+        "needs_clarification": bool(questions),
+        "questions": questions[:4],
+        "tags": intent.get("tags", []),
+    })
+
+
+@app.post("/api/plan/stream")
+async def api_plan_stream(request: Request):
+    """
+    流式接口：分阶段推送结果
+    前端通过 SSE 接收每个阶段的进展
+    """
+    body = await request.json()
+    user_input = body.get("input", "")
+    auto_book = body.get("auto_book", False)
+    clarifications = body.get("clarifications", {})
+
+    if not user_input.strip():
+        return JSONResponse({"error": "请输入你的出游需求"}, status_code=400)
+
+    async def event_stream():
+        # Stage 1: 意图解析
+        yield f"data: {json.dumps({'stage': 'intent', 'status': 'processing', 'message': '正在理解你的需求...'}, ensure_ascii=False)}\n\n"
+        intent = parse_intent(user_input, clarifications=clarifications)
+        yield f"data: {json.dumps({'stage': 'intent', 'status': 'done', 'data': intent}, ensure_ascii=False)}\n\n"
+
+        # Stage 2: ReAct 工具循环。LLM 逐轮决定下一批 Mock 工具。
+        target_date = _target_saturday()
+        observations = []
+        raw_observations = []
+        yield f"data: {json.dumps({'stage': 'plan', 'status': 'processing', 'message': '进入 ReAct 工具循环...'}, ensure_ascii=False)}\n\n"
+        for round_no in range(1, 4):
+            decision = _react_decision(round_no, intent, clarifications, observations, target_date)
+            planned_tools = [
+                {"tool": tc.get("tool"), "params": tc.get("params", {})}
+                for tc in decision.get("tool_calls", [])
+            ]
+            yield f"data: {json.dumps({'stage': 'react_round', 'status': 'thinking', 'round': round_no, 'goal': decision.get('round_goal', ''), 'thought': decision.get('visible_thought', ''), 'planned_tools': planned_tools}, ensure_ascii=False)}\n\n"
+            for tc in decision.get("tool_calls", []):
+                tool = tc["tool"]
+                params = tc.get("params", {})
+                yield f"data: {json.dumps({'stage': 'tool_call', 'status': 'calling', 'round': round_no, 'tool': tool, 'params': {k: str(v)[:100] for k, v in params.items()}}, ensure_ascii=False)}\n\n"
+                result = call_tool(tool, **params)
+                obs = {"round": round_no, "tool": tool, "params": params, "result": _compact_observation(result)}
+                raw_obs = {"round": round_no, "tool": tool, "params": params, "result": result}
+                observations.append(obs)
+                raw_observations.append(raw_obs)
+                tool_msg = {
+                    "stage": "tool_call",
+                    "status": "done",
+                    "round": round_no,
+                    "tool": tool,
+                    "params": {k: str(v)[:100] for k, v in params.items()},
+                    "result_data": obs["result"],
+                    "result_preview": json.dumps(obs["result"], ensure_ascii=False)[:220],
+                }
+                yield f"data: {json.dumps(tool_msg, ensure_ascii=False)}\n\n"
+                time.sleep(0.18)
+            yield f"data: {json.dumps({'stage': 'react_round', 'status': 'observed', 'round': round_no, 'observation_count': len(observations)}, ensure_ascii=False)}\n\n"
+            if decision.get("ready_to_plan") and round_no >= 2:
+                break
+
+        # Stage 3: 收敛成可执行方案。主路径只使用 ReAct 循环返回的 observation。
+        yield f"data: {json.dumps({'stage': 'plan', 'status': 'synthesizing', 'message': 'ReAct observation 已收集完成，正在基于工具事实收敛成路线...'}, ensure_ascii=False)}\n\n"
+        plan = _plan_from_react_observations(intent, raw_observations, target_date)
+        if plan is None:
+            plan = plan_trip(intent)
+            plan["planner_mode"] = "fallback_plan_trip"
+            plan["react_observations"] = observations
+            plan["warnings"] = [
+                "⚠️ ReAct observation 不足以生成完整路线，已回退到确定性 planner 保证演示成功",
+                *plan.get("warnings", []),
+            ]
+
+        yield f"data: {json.dumps({'stage': 'plan', 'status': 'done', 'warnings': plan.get('warnings', [])}, ensure_ascii=False)}\n\n"
+
+        # Stage 4: 执行预订
+        execution = None
+        if auto_book:
+            yield f"data: {json.dumps({'stage': 'execute', 'status': 'processing', 'message': '正在预订...'}, ensure_ascii=False)}\n\n"
+            execution = execute_plan(plan, confirm=True)
+            yield f"data: {json.dumps({'stage': 'execute', 'status': 'done', 'data': execution}, ensure_ascii=False)}\n\n"
+
+        # Stage 5: 生成报告
+        yield f"data: {json.dumps({'stage': 'report', 'status': 'processing', 'message': '正在生成方案报告...'}, ensure_ascii=False)}\n\n"
+        report = generate_report(plan, execution)
+        yield f"data: {json.dumps({'stage': 'report', 'status': 'done', 'data': report}, ensure_ascii=False)}\n\n"
+
+        # 完成
+        yield f"data: {json.dumps({'stage': 'complete', 'tool_call_count': len(plan.get('tool_calls', [])) + len((execution or {}).get('tool_calls', []))}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.get("/api/tools")
+async def api_tools():
+    """返回所有可用工具描述"""
+    from mock_apis import TOOL_REGISTRY
+    tools = []
+    for name, info in TOOL_REGISTRY.items():
+        tools.append({
+            "name": name,
+            "description": info["description"],
+            "parameters": info["parameters"],
+        })
+    return JSONResponse({"tools": tools})
+
 
 if __name__ == "__main__":
-    print("=" * 60)
-    print("🏖  本地出游 Agent —— 帮你把事情做完")
-    print("=" * 60)
-
-    cases = [
-        "今天下午是空的，想和老婆孩子出去玩几个小时，孩子5岁，老婆最近在减肥，别离家太远，帮我安排一下",
-        "今天下午和3个朋友出去玩，2个男生2个女生，4-6小时，帮我安排吃喝玩",
-    ]
-
-    for i, case in enumerate(cases):
-        print(f"\n{'='*60}")
-        print(f"📝 场景 {i+1}: {case}")
-        print("=" * 60)
-
-        result = run_agent(case, auto_book=True)
-        r = result["report"]
-
-        print(f"\n{r['title']}")
-        print(f"👥 {r['persona_summary']}")
-        print(f"{r['weather_tip']}")
-        print(f"\n📌 {r['summary']}")
-
-        for card in r["schedule_cards"]:
-            print(f"\n{card['type_label']} Step {card['step']}: {card['name']}")
-            print(f"   ⏰ {card['time']}")
-            print(f"   📍 {card['address']}")
-            print(f"   💰 {card['price_info']}  ⭐ {card['rating']}")
-            for h in card["highlights"]:
-                print(f"   ✨ {h}")
-            for rv in card["reviews"]:
-                print(f"   💬 \"{rv}\"")
-            if card.get("diet_info"):
-                print(f"   {card['diet_info']}")
-            for t in card["tips"]:
-                print(f"   💡 {t}")
-
-        if r["warnings"]:
-            print(f"\n⚠️ 异常与提醒:")
-            for w in r["warnings"]:
-                print(f"   {w}")
-
-        if r["reservations"]:
-            print(f"\n📋 预订结果:")
-            for rv in r["reservations"]:
-                if rv.get("success"):
-                    print(f"   ✅ {rv['message']} (订单号: {rv['order_id']})")
-                else:
-                    print(f"   ❌ {rv.get('error', '')} → {rv.get('suggestion', '')}")
-
-        if r.get("services"):
-            print(f"\n🎁 附加服务:")
-            for sv in r["services"]:
-                if sv.get("success"):
-                    print(f"   ✅ {sv['message']}")
-
-        print(f"\n🔧 共调用 {result['tool_call_count']} 次工具")
-        print(f"\n📤 分享文案:")
-        print(r.get("share_text", "")[:300])
+    print("🚀 启动本地出游 Agent 服务...")
+    print("📱 打开浏览器访问: http://localhost:8000")
+    uvicorn.run(app, host="0.0.0.0", port=8000)
