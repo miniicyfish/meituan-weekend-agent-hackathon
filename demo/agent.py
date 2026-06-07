@@ -269,13 +269,18 @@ def parse_intent(user_input: str, clarifications: dict | None = None) -> dict:
         _append_named_poi_once(named_pois, "eau cafe 风格甜品店", "dessert", False)
     if "武康路" in user_input or "安福路" in user_input or "citywalk" in raw:
         _append_named_poi_once(named_pois, "武康路-安福路街区漫步", "activity", False)
+    if "迪士尼" in user_input:
+        _append_named_poi_once(named_pois, "上海迪士尼乐园", "activity", True)
+    if "海底捞" in user_input:
+        _append_named_poi_once(named_pois, "海底捞火锅", "restaurant", True)
 
     for pattern, role in (
         (r"(?:想吃|要吃|吃)\s*([^，,。；;]{2,18}?(?:烧烤|烤肉|火锅|餐厅|小馆|饭店))", "restaurant"),
         (r"(?:想去|要去|去|想喝|喝)\s*([^，,。；;]{2,18}?(?:咖啡店|咖啡|甜品店|甜品|cafe))", "dessert"),
+        (r"(?:想去|要去|去)\s*([^，,。；;]{2,18}?(?:乐园|公园|博物馆|美术馆|古镇|街区))", "activity"),
     ):
         for match in re.finditer(pattern, user_input, flags=re.IGNORECASE):
-            _append_named_poi_once(named_pois, match.group(1), role, required=(role == "restaurant"))
+            _append_named_poi_once(named_pois, match.group(1), role, required=(role in ("restaurant", "activity")))
     intent["named_pois"] = named_pois
     if "两三小时" in user_input or "两三个小时" in user_input:
         intent["time_window_hours"] = 2.5
