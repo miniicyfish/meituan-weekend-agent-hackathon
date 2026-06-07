@@ -1,0 +1,82 @@
+[
+  {
+    "id": "friends_citywalk_bbq_dessert",
+    "name": "朋友局：Citywalk + 烧烤 + 甜品",
+    "input": "今天下午和3个朋友两三小时，想citywalk再吃炭萌虎，最好有eau cafe风格甜品",
+    "expected": {
+      "planner_mode": "react_observation_plan",
+      "allow_fallback": false,
+      "must_include_tools": ["get_weather", "resolve_poi", "check_availability", "get_distance", "list_extra_services"],
+      "must_include_pois": ["武康路-安福路街区漫步", "炭萌虎烧烤", "eau cafe 风格甜品店"],
+      "must_include_types": ["play", "eat", "extra"],
+      "min_schedule_steps": 3,
+      "max_total_hours": 3.5,
+      "must_have_warning_keywords": []
+    }
+  },
+  {
+    "id": "family_short_nearby_kid_friendly",
+    "name": "亲子短时：5岁孩子 + 不太远 + 下午两三小时",
+    "input": "今天下午带5岁孩子出去两三小时，别太远，想轻松一点，最好能吃个亲子友好的饭",
+    "expected": {
+      "planner_mode": "react_observation_plan",
+      "allow_fallback": false,
+      "must_include_tools": ["get_weather", "search_pois", "check_availability", "get_distance"],
+      "must_include_types": ["play", "eat"],
+      "min_schedule_steps": 2,
+      "max_total_hours": 3.5,
+      "must_have_detail_flags": {
+        "kid_friendly": true
+      },
+      "must_have_warning_keywords": []
+    }
+  },
+  {
+    "id": "restaurant_no_seat_with_alternative",
+    "name": "餐厅异常：海底捞满座 + 备选/代排队",
+    "input": "今天下午和朋友两三小时，想逛一下再吃海底捞火锅陆家嘴店，如果排队久请提醒并给备选或代排队",
+    "expected": {
+      "planner_mode": "react_observation_plan",
+      "allow_fallback": false,
+      "must_include_tools": ["get_weather", "resolve_poi", "check_availability", "search_pois", "list_extra_services"],
+      "must_have_warning_keywords": ["满座"],
+      "must_have_tool_result_types": ["no_seat"],
+      "must_include_services": ["代排队服务"],
+      "forbidden_schedule_pois": ["海底捞火锅(陆家嘴店)"],
+      "must_include_types": ["play", "eat"],
+      "min_schedule_steps": 2,
+      "max_total_hours": 3.5
+    }
+  },
+  {
+    "id": "attraction_no_ticket_with_alternative",
+    "name": "景点异常：迪士尼无票 + 替代推荐",
+    "input": "周六下午一家三口想去上海迪士尼乐园，再找个亲子友好餐厅，两三小时内",
+    "expected": {
+      "planner_mode": "react_observation_plan",
+      "allow_fallback": false,
+      "must_include_tools": ["get_weather", "resolve_poi", "check_availability", "search_pois"],
+      "must_have_warning_keywords": ["售罄"],
+      "must_have_tool_result_types": ["no_ticket"],
+      "forbidden_schedule_pois": ["上海迪士尼乐园"],
+      "must_include_types": ["play", "eat"],
+      "min_schedule_steps": 2,
+      "max_total_hours": 3.5
+    }
+  },
+  {
+    "id": "unknown_store_transparent_fallback",
+    "name": "库外门店：未知咖啡店 + 透明说明 + 替代搜索",
+    "input": "今天下午和朋友两三小时，想去蓝瓶子咖啡武康路店，再找附近烧烤和citywalk",
+    "expected": {
+      "planner_mode": "react_observation_plan",
+      "allow_fallback": false,
+      "must_include_tools": ["get_weather", "resolve_poi", "search_pois", "check_availability"],
+      "must_have_warning_keywords": ["蓝瓶子咖啡", "未收录", "替代"],
+      "must_include_pois": ["武康路-安福路街区漫步"],
+      "must_include_types": ["play", "eat", "extra"],
+      "min_schedule_steps": 3,
+      "max_total_hours": 3.5
+    }
+  }
+]
