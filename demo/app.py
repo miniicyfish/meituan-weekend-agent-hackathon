@@ -7,12 +7,15 @@ import datetime
 import json
 import os
 import re
+import sys
 import time
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from agent import parse_intent, plan_trip, execute_plan, generate_report
 from llm_client import LLMUnavailable, chat_json, llm_enabled
