@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>生活在此处：周末本地探索 Agent 设计文档</title>
+  <style>
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; }
+    :root {
+      --ink: #171717;
+      --soft-ink: #4e4a43;
+      --muted: #857d70;
+      --line: #e8dfcf;
+      --paper: #fff9ef;
+      --surface: #ffffff;
+      --wash: #f4eddf;
+      --yellow: #ffd23f;
+      --yellow-deep: #e8ad00;
+      --green: #22a873;
+      --blue: #4376e8;
+      --red: #e95b46;
+    }
+    html, body {
+      margin: 0;
+      width: 297mm;
+      background: #eee7dc;
+      color: var(--ink);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+      letter-spacing: 0;
+    }
+    .page {
+      position: relative;
+      width: 297mm;
+      height: 210mm;
+      padding: 15mm 16mm;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 8% 12%, rgba(255,210,63,.32), transparent 30mm),
+        radial-gradient(circle at 92% 15%, rgba(34,168,115,.15), transparent 38mm),
+        linear-gradient(135deg, #fff9ef 0%, #f8f1e6 100%);
+      break-after: page;
+    }
+    .page:nth-child(2) {
+      background:
+        radial-gradient(circle at 88% 12%, rgba(67,118,232,.16), transparent 36mm),
+        radial-gradient(circle at 11% 88%, rgba(255,210,63,.28), transparent 34mm),
+        linear-gradient(135deg, #fff9ef 0%, #f7efe3 100%);
+    }
+    .grain {
+      position: absolute;
+      inset: 0;
+      opacity: .34;
+      background-image:
+        linear-gradient(90deg, rgba(23,23,23,.035) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(23,23,23,.025) 1px, transparent 1px);
+      background-size: 9mm 9mm;
+      pointer-events: none;
+    }
+    .content { position: relative; z-index: 1; height: 100%; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 9mm;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 3mm;
+      font-size: 9pt;
+      color: var(--soft-ink);
+      font-weight: 600;
+    }
+    .brand-mark {
+      width: 8mm;
+      height: 8mm;
+      border-radius: 50%;
+      background:
+        linear-gradient(135deg, var(--yellow), #ffe994 48%, var(--green) 49%, #84d5b1);
+      border: 1px solid rgba(23,23,23,.16);
+      box-shadow: 0 3px 0 rgba(23,23,23,.08);
+    }
+    .meta {
+      display: flex;
+      gap: 2mm;
+      align-items: center;
+      color: var(--muted);
+      font-size: 8pt;
+    }
+    .pill {
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.74);
+      border-radius: 999px;
+      padding: 2mm 3.5mm;
+      font-weight: 650;
+      color: var(--soft-ink);
+      white-space: nowrap;
+    }
+    h1 {
+      margin: 0;
+      font-size: 34pt;
+      line-height: 1.02;
+      letter-spacing: 0;
+      max-width: 136mm;
+    }
+    h2 {
+      margin: 0 0 4mm;
+      font-size: 15pt;
+      line-height: 1.2;
+      letter-spacing: 0;
+    }
+    h3 {
+      margin: 0 0 2mm;
+      font-size: 10pt;
+      line-height: 1.3;
+    }
+    p {
+      margin: 0;
+      color: var(--soft-ink);
+      font-size: 8.6pt;
+      line-height: 1.62;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 154mm 1fr;
+      gap: 10mm;
+      align-items: start;
+    }
+    .lead {
+      margin-top: 5mm;
+      max-width: 126mm;
+      font-size: 10.5pt;
+      line-height: 1.65;
+      color: #3e3931;
+    }
+    .quote {
+      margin-top: 7mm;
+      display: inline-flex;
+      align-items: center;
+      gap: 3mm;
+      padding: 3mm 4mm;
+      border-radius: 7px;
+      border: 1px solid #eacb5c;
+      background: #fff2bd;
+      font-size: 9pt;
+      color: #52430b;
+      font-weight: 650;
+    }
+    .map-card {
+      position: relative;
+      height: 68mm;
+      border-radius: 8px;
+      background:
+        linear-gradient(135deg, rgba(255,210,63,.62), rgba(34,168,115,.20)),
+        repeating-linear-gradient(35deg, rgba(255,255,255,.64) 0 5mm, rgba(255,255,255,.18) 5mm 10mm);
+      border: 1px solid rgba(23,23,23,.10);
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(23,23,23,.08);
+    }
+    .route-line {
+      position: absolute;
+      left: 20mm;
+      top: 42mm;
+      width: 96mm;
+      height: 2px;
+      background: var(--ink);
+      transform: rotate(-18deg);
+      transform-origin: left center;
+    }
+    .route-line:after {
+      content: "";
+      position: absolute;
+      right: -2mm;
+      top: -2.2mm;
+      border-left: 5mm solid var(--ink);
+      border-top: 2.5mm solid transparent;
+      border-bottom: 2.5mm solid transparent;
+    }
+    .pin {
+      position: absolute;
+      width: 12mm;
+      height: 12mm;
+      border-radius: 50%;
+      background: #fffdf8;
+      border: 2px solid var(--ink);
+      display: grid;
+      place-items: center;
+      font-size: 7pt;
+      font-weight: 800;
+      box-shadow: 0 5px 0 rgba(23,23,23,.12);
+    }
+    .pin.a { left: 13mm; top: 34mm; }
+    .pin.b { left: 49mm; top: 29mm; border-color: var(--yellow-deep); }
+    .pin.c { right: 12mm; top: 21mm; border-color: var(--green); }
+    .map-caption {
+      position: absolute;
+      left: 5mm;
+      right: 5mm;
+      bottom: 5mm;
+      border-radius: 7px;
+      background: rgba(255,255,255,.84);
+      border: 1px solid rgba(23,23,23,.08);
+      padding: 3mm;
+    }
+    .map-caption strong { display: block; font-size: 9pt; margin-bottom: 1mm; }
+    .pipeline {
+      position: absolute;
+      left: 16mm;
+      right: 16mm;
+      bottom: 15mm;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 3mm;
+    }
+    .step {
+      min-height: 38mm;
+      border-radius: 8px;
+      background: rgba(255,255,255,.78);
+      border: 1px solid var(--line);
+      padding: 4mm;
+      box-shadow: 0 6px 18px rgba(23,23,23,.045);
+    }
+    .step .num {
+      display: inline-grid;
+      place-items: center;
+      width: 8mm;
+      height: 8mm;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #fff;
+      font-size: 7pt;
+      font-weight: 800;
+      margin-bottom: 3mm;
+    }
+    .step:nth-child(2) .num { background: var(--blue); }
+    .step:nth-child(3) .num { background: var(--yellow-deep); }
+    .step:nth-child(4) .num { background: var(--green); }
+    .step:nth-child(5) .num { background: var(--red); }
+    .step:nth-child(6) .num { background: #171717; }
+    .step p { font-size: 7.6pt; line-height: 1.45; }
+    .page-title {
+      display: grid;
+      grid-template-columns: 1fr 82mm;
+      gap: 8mm;
+      align-items: end;
+      margin-bottom: 7mm;
+    }
+    .page-title h1 { font-size: 24pt; max-width: none; }
+    .score {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2mm;
+    }
+    .score-card {
+      background: var(--ink);
+      color: white;
+      border-radius: 8px;
+      padding: 4mm;
+      min-height: 22mm;
+    }
+    .score-card strong { display: block; font-size: 15pt; line-height: 1; }
+    .score-card span { display: block; margin-top: 2mm; color: rgba(255,255,255,.72); font-size: 7.2pt; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 137mm 1fr;
+      gap: 7mm;
+    }
+    .panel {
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.78);
+      border-radius: 8px;
+      padding: 5mm;
+      box-shadow: 0 8px 24px rgba(23,23,23,.05);
+    }
+    .tools {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 2.5mm;
+      margin-top: 4mm;
+    }
+    .tool {
+      border-radius: 7px;
+      background: #fffdf8;
+      border: 1px solid #eee5d8;
+      padding: 3mm;
+      min-height: 18mm;
+    }
+    .tool code {
+      display: inline-block;
+      margin-bottom: 1.5mm;
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 7.5pt;
+      background: #f1eadf;
+      padding: 1mm 1.5mm;
+      border-radius: 4px;
+    }
+    .tool p { font-size: 7.6pt; line-height: 1.42; }
+    .recovery-list {
+      display: grid;
+      gap: 2.5mm;
+      margin-top: 4mm;
+    }
+    .recovery {
+      display: grid;
+      grid-template-columns: 7mm 1fr;
+      gap: 3mm;
+      align-items: start;
+      padding: 3mm;
+      border-radius: 7px;
+      background: #fffdf8;
+      border: 1px solid #eee5d8;
+    }
+    .dot {
+      width: 7mm;
+      height: 7mm;
+      border-radius: 50%;
+      background: var(--green);
+      margin-top: .6mm;
+    }
+    .recovery:nth-child(1) .dot { background: var(--red); }
+    .recovery:nth-child(2) .dot { background: var(--yellow-deep); }
+    .recovery:nth-child(3) .dot { background: var(--blue); }
+    .recovery:nth-child(4) .dot { background: var(--green); }
+    .recovery p { font-size: 7.7pt; line-height: 1.45; }
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4mm;
+      margin-top: 5mm;
+    }
+    .metric {
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.78);
+      padding: 4mm;
+      min-height: 27mm;
+    }
+    .metric strong {
+      display: block;
+      font-size: 10pt;
+      margin-bottom: 2mm;
+    }
+    .metric p { font-size: 7.6pt; line-height: 1.45; }
+    .footer {
+      position: absolute;
+      left: 16mm;
+      right: 16mm;
+      bottom: 8mm;
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 7.2pt;
+    }
+    .page:nth-child(2) .footer { display: none; }
+  </style>
+</head>
+<body>
+  <section class="page">
+    <div class="grain"></div>
+    <div class="content">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark"></span> 美团 AI Hackathon · 命题六</div>
+        <div class="meta"><span class="pill">ReAct Agent</span><span class="pill">Mock API</span><span class="pill">Weekend Planner</span></div>
+      </div>
+
+      <div class="hero">
+        <div>
+          <h1>生活在此处：<br>周末本地探索 Agent</h1>
+          <p class="lead">从一句自然语言需求出发，Agent 主动理解约束、查询本地事实、验证排队和票量、收敛路线，并在用户确认后完成 Mock 预约、代排队服务和分享报告。</p>
+          <div class="quote">今天下午和朋友 citywalk，再吃烧烤，附近最好有甜品</div>
+        </div>
+        <div class="map-card">
+          <div class="route-line"></div>
+          <div class="pin a">玩</div>
+          <div class="pin b">吃</div>
+          <div class="pin c">续</div>
+          <div class="map-caption">
+            <strong>不是景点列表，而是可执行的本地生活路线</strong>
+            <p>同时考虑人数、时间窗口、指定 POI、天气、距离、座位、票量、排队和朋友确认体验。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline">
+        <div class="step"><span class="num">01</span><h3>意图理解</h3><p>抽取城市、日期、人数、时间窗口、偏好和指定地点。</p></div>
+        <div class="step"><span class="num">02</span><h3>Thought</h3><p>判断当前缺哪些事实，决定下一轮查询目标。</p></div>
+        <div class="step"><span class="num">03</span><h3>Action</h3><p>选择 Mock API 工具；同轮无依赖调用并行执行。</p></div>
+        <div class="step"><span class="num">04</span><h3>Observation</h3><p>记录 POI、可用性、距离、天气和服务结果。</p></div>
+        <div class="step"><span class="num">05</span><h3>路线收敛</h3><p>只基于 observation 生成可执行日程、备选和风险提示。</p></div>
+        <div class="step"><span class="num">06</span><h3>履约分享</h3><p>确认后预约/下单，生成可转发给朋友的计划摘要。</p></div>
+      </div>
+    </div>
+    <div class="footer"><span>Page 01 · Strategy & Chain</span><span>生活在此处 / Weekend Local Agent</span></div>
+  </section>
+
+  <section class="page">
+    <div class="grain"></div>
+    <div class="content">
+      <div class="topbar">
+        <div class="brand"><span class="brand-mark"></span> Design Brief · 2 Pages</div>
+        <div class="meta"><span class="pill">LLM 决策</span><span class="pill">工具给事实</span><span class="pill">5/5 Golden Cases</span></div>
+      </div>
+
+      <div class="page-title">
+        <div>
+          <h1>事实边界清晰，异常恢复可见</h1>
+          <p class="lead" style="margin-top:3mm; max-width:148mm;">LLM 负责判断下一步需要什么信息、选择工具和组织报告；门店、票量、座位、距离和订单结果都来自 Mock API observation，避免编造。</p>
+        </div>
+        <div class="score">
+          <div class="score-card"><strong>4</strong><span>每轮最多工具调用</span></div>
+          <div class="score-card"><strong>6s</strong><span>Intent 短超时</span></div>
+          <div class="score-card"><strong>5/5</strong><span>Golden Case 通过</span></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Mock API 能力</h2>
+          <p>覆盖本地出游决策的关键事实：哪里能去、现在能不能去、怎么去，以及是否需要提前处理预约和排队。</p>
+          <div class="tools">
+            <div class="tool"><code>resolve_poi</code><p>解析用户点名门店或景点；未收录时明确返回原因。</p></div>
+            <div class="tool"><code>search_pois</code><p>按城市、类型、标签搜索玩、吃、甜品、亲子候选。</p></div>
+            <div class="tool"><code>check_availability</code><p>验证座位、排队时间、景点票量和门店状态。</p></div>
+            <div class="tool"><code>get_distance</code><p>计算站点之间的通勤距离和时间，约束路线可执行性。</p></div>
+            <div class="tool"><code>list_extra_services</code><p>推荐代排队、提前点单、亲子装备等附加服务。</p></div>
+            <div class="tool"><code>make_reservation</code><p>用户确认后完成 Mock 预约和服务下单。</p></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>异常恢复</h2>
+          <p>真实本地出游经常遇到不可用情况，系统把恢复动作显式展示给用户和评委。</p>
+          <div class="recovery-list">
+            <div class="recovery"><span class="dot"></span><p><strong>餐厅满座 / 排队久</strong><br>展示 warning，推荐预约、提前到达或代排队服务。</p></div>
+            <div class="recovery"><span class="dot"></span><p><strong>景点无票</strong><br>记录无票 evidence，自动搜索同类可执行替代路线。</p></div>
+            <div class="recovery"><span class="dot"></span><p><strong>指定门店未收录</strong><br>透明提示 Mock 数据未收录，不编造结果，转为同偏好候选。</p></div>
+            <div class="recovery"><span class="dot"></span><p><strong>时间窗口不足</strong><br>提示总时长风险，建议压缩停留或替换备选点。</p></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-grid">
+        <div class="metric"><strong>完整性</strong><p>覆盖玩、吃、甜品/后续活动、确认、履约、分享的完整周末出游链路。</p></div>
+        <div class="metric"><strong>执行质量</strong><p>Agent 动态选择工具，支持同轮并行调用，最终路线由结构化 observation 收敛。</p></div>
+        <div class="metric"><strong>可靠性</strong><p>参数归一化、短超时、确定性兜底和 Golden Case 回归测试共同保障演示稳定。</p></div>
+      </div>
+    </div>
+    <div class="footer"><span>Page 02 · Tools, Recovery & Validation</span><span>python3 demo/run_golden_cases.py · Golden Cases passed: 5/5</span></div>
+  </section>
+</body>
+</html>
